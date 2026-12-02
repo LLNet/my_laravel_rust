@@ -441,7 +441,9 @@ void main() {
 // The ink-sketch look, applied to the finished frame: white paper, wobbly ink outlines from a Sobel filter,
 // and pencil hatching that crosses over itself as the tone gets darker. Lines are measured in CSS pixels so
 // the strokes look the same on every screen. It runs on the GPU instead of as a CSS/SVG filter on the
-// canvas, which browsers (Firefox above all) redo on the CPU for every frame.
+// canvas, which browsers (Firefox above all) redo on the CPU for every frame. For the same reason the
+// page's glass panels are frosted here, not with backdrop-filter: inside each one the city is drawn from a
+// small mip level of the scene, as soft shapes under frosted glass.
 export const pencil = {
     vertex: /* glsl */ `#version 300 es
 void main() {
@@ -455,6 +457,10 @@ precision highp float;
 uniform sampler2D scene;
 uniform float pixelRatio;
 uniform float time;
+// The glass panels, in canvas pixels from the bottom left: x, y, width, height, and corner radius.
+uniform vec4 glass[4];
+uniform float glassRadius[4];
+uniform int glassCount;
 out vec4 outColor;
 
 const vec3 PAPER = vec3(0.965, 0.96, 0.945);
@@ -494,6 +500,27 @@ float hatch(vec2 q, float angle, float spacing, float width) {
     return line * gaps;
 }
 
+float roundedBox(vec2 p, vec4 box, float radius) {
+    vec2 half_ = box.zw * 0.5;
+    radius = min(radius, min(half_.x, half_.y));
+    vec2 d = abs(p - box.xy - half_) - half_ + radius;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - radius;
+}
+
+// The city seen through frosted glass: a blurred scene, in soft graphite tones.
+vec3 frosted(vec2 p) {
+    vec2 size = vec2(textureSize(scene, 0));
+    float lod = log2(14.0 * pixelRatio);
+    float r = 6.0 * pixelRatio;
+    vec3 c = textureLod(scene, p / size, lod).rgb * 0.4;
+    c += textureLod(scene, (p + vec2(r, r)) / size, lod).rgb * 0.15;
+    c += textureLod(scene, (p + vec2(-r, r)) / size, lod).rgb * 0.15;
+    c += textureLod(scene, (p + vec2(r, -r)) / size, lod).rgb * 0.15;
+    c += textureLod(scene, (p + vec2(-r, -r)) / size, lod).rgb * 0.15;
+    float tone = smoothstep(0.1, 0.75, dot(c, vec3(0.2126, 0.7152, 0.0722)));
+    return mix(PAPER, INK, (1.0 - tone) * 0.8);
+}
+
 void main() {
     vec2 p = gl_FragCoord.xy;
     vec2 q = p / pixelRatio;
@@ -525,6 +552,14 @@ void main() {
     float ink = max(edge, shade);
     vec3 color = mix(PAPER, INK, ink);
     color *= 1.0 - 0.06 * grain;
+
+    float pane = 0.0;
+    for (int i = 0; i < 4; i++) {
+        if (i >= glassCount) break;
+        pane = max(pane, 1.0 - smoothstep(-0.75, 0.75, roundedBox(p, glass[i], glassRadius[i])));
+    }
+    if (pane > 0.0) color = mix(color, frosted(p) * (1.0 - 0.04 * grain), pane);
+
     outColor = vec4(color, 1.0);
 }
 `,

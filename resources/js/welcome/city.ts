@@ -9,6 +9,7 @@ export interface Pointer {
 const STREET_TO_STREET = 50;
 const SPEED = 4;
 const MAX_PIXEL_RATIO = 1.5;
+const MAX_GLASS = 4;
 
 type Uniforms = Record<string, number | readonly number[]>;
 
@@ -33,6 +34,8 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
     );
     const [skyProgram, groundProgram, buildingProgram, carProgram, treeProgram, pencilProgram] = programs;
     const target = offscreen(gl);
+    const glass = new Float32Array(MAX_GLASS * 4);
+    const glassRadius = new Float32Array(MAX_GLASS);
 
     // Every vertex comes from gl_VertexID and gl_InstanceID: no buffers, one empty vertex array.
     const vertexArray = gl.createVertexArray();
@@ -89,7 +92,10 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
         gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
         gl!.disable(gl!.DEPTH_TEST);
         gl!.bindTexture(gl!.TEXTURE_2D, target.texture);
-        use(pencilProgram, { pixelRatio: canvas.width / Math.max(1, canvas.clientWidth), time: seconds });
+        gl!.generateMipmap(gl!.TEXTURE_2D);
+        const pixelRatio = canvas.width / Math.max(1, canvas.clientWidth);
+        use(pencilProgram, { pixelRatio, time: seconds });
+        frost(pixelRatio);
         gl!.drawArrays(gl!.TRIANGLES, 0, 3);
     }
 
@@ -103,6 +109,23 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
             target.resize(width, height);
         }
         gl!.viewport(0, 0, width, height);
+    }
+
+    /** Tells the sketch pass where the page's glass panels (elements marked data-glass) are this frame. */
+    function frost(pixelRatio: number) {
+        const panes = document.querySelectorAll('[data-glass]');
+        const count = Math.min(panes.length, MAX_GLASS);
+        for (let i = 0; i < count; i++) {
+            const rect = panes[i].getBoundingClientRect();
+            glass.set(
+                [rect.left, canvas.clientHeight - rect.bottom, rect.width, rect.height].map((v) => v * pixelRatio),
+                i * 4,
+            );
+            glassRadius[i] = parseFloat(getComputedStyle(panes[i]).borderTopLeftRadius) * pixelRatio || 0;
+        }
+        gl!.uniform4fv(gl!.getUniformLocation(pencilProgram, 'glass'), glass);
+        gl!.uniform1fv(gl!.getUniformLocation(pencilProgram, 'glassRadius'), glassRadius);
+        gl!.uniform1i(gl!.getUniformLocation(pencilProgram, 'glassCount'), count);
     }
 
     function use(program: WebGLProgram, uniforms: Uniforms) {
@@ -156,9 +179,9 @@ function offscreen(gl: WebGL2RenderingContext) {
 
             gl.bindTexture(gl.TEXTURE_2D, texture);
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-            for (const parameter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) {
-                gl.texParameteri(gl.TEXTURE_2D, parameter, gl.NEAREST);
-            }
+            // The sketch reads single texels; the glass reads small mip levels, smoothly.
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
             gl.bindFramebuffer(gl.FRAMEBUFFER, resolved);
             gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
             gl.bindFramebuffer(gl.FRAMEBUFFER, null);
