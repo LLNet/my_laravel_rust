@@ -18,8 +18,6 @@ uniform float camOffset;
 uniform vec3 eye;
 uniform float yaw;
 uniform float pitch;
-// The red car: x and z from the origin, heading, and 1 while it's out.
-uniform vec4 redCar;
 
 const float AX = 120.0; // avenue to avenue
 const float AW = 20.0; // avenue width
@@ -30,12 +28,6 @@ const float LD = 19.0; // lot depth: (SZ - SW) / 2
 const int COLUMNS = 32; // 8 blocks of 4 lots across
 const float BLOCKS_X = 8.0;
 
-const int CARS_PER_LANE = 18;
-const int AVENUE_CARS = 324; // 9 avenues * 2 directions * CARS_PER_LANE
-const int CARS_PER_STREET = 6;
-const int STREET_CARS = 120; // 20 streets * CARS_PER_STREET
-const int RED_CAR = AVENUE_CARS + STREET_CARS;
-const float CAR_LOOP = 1000.0;
 
 const float CAMERA_Y = 210.0;
 const float FOCAL = 1.85;
@@ -324,57 +316,31 @@ void main() {
 `),
 };
 
-// Two tapered boxes make each car, with lamp pairs drawn on the bumpers.
+// Two tapered boxes make each car, with lamp pairs drawn on the bumpers. Where each car is comes from
+// traffic.ts, in a texture: row 0 holds x and z from the origin, heading, and 1 if it's out; row 1 its paint and
+// what it is: 0 traffic, 1 the red car, 2 police, 3 a wreck.
 export const cars = {
     vertex: vertex(`${boxGeometry}
+uniform highp sampler2D traffic;
 out vec3 local;
 out vec3 offset;
 flat out vec3 normal;
 flat out float cabin;
 flat out float paint;
-flat out float red;
+flat out int kind;
 
 void main() {
-    int instance = gl_InstanceID;
-    vec2 center;
-    vec2 forward;
-    vec2 seed;
-    red = 0.0;
-    if (instance == RED_CAR) {
-        center = redCar.xy;
-        forward = vec2(sin(redCar.z), cos(redCar.z));
-        seed = vec2(0.0);
-        red = 1.0;
-    } else if (instance < AVENUE_CARS) {
-        int lane = instance / CARS_PER_LANE;
-        float slot = float(instance % CARS_PER_LANE);
-        float direction = lane % 2 == 0 ? 1.0 : -1.0;
-        float avenue = float(lane / 2) - 4.0;
-        float worldLane = float(lane) + 2.0 * camBlockX;
-        seed = vec2(worldLane, slot);
-        float speed = 16.0 + 2.0 * hash(vec2(worldLane, 8.0));
-        float start = (slot + hash(seed) * 0.65) * CAR_LOOP / float(CARS_PER_LANE);
-        float z = mod(start + direction * speed * time - camZ + 60.0, CAR_LOOP) - 60.0;
-        center = vec2(avenue * AX - camOffsetX + direction * 4.1, z);
-        forward = vec2(0.0, direction);
-    } else {
-        int index = instance - AVENUE_CARS;
-        float street = float(index / CARS_PER_STREET) - 1.0;
-        int slot = index % CARS_PER_STREET;
-        float direction = slot % 2 == 0 ? 1.0 : -1.0;
-        seed = vec2(camBlock + street, float(slot));
-        float span = BLOCKS_X * AX;
-        float start = (float(slot) + hash(seed) * 0.6) * span / float(CARS_PER_STREET);
-        float x = mod(start + direction * 12.0 * time - camX, span) - span * 0.5;
-        center = vec2(x, street * SZ - camOffset - direction * 2.8);
-        forward = vec2(direction, 0.0);
-    }
+    vec4 place = texelFetch(traffic, ivec2(gl_InstanceID, 0), 0);
+    vec4 looks = texelFetch(traffic, ivec2(gl_InstanceID, 1), 0);
+    vec2 center = place.xy;
+    vec2 forward = vec2(sin(place.z), cos(place.z));
+    paint = looks.x;
+    kind = int(looks.y + 0.5);
 
     int side = (gl_VertexID % 36) / 6;
     cabin = float(gl_VertexID / 36);
     normal = NORMALS[side];
     local = boxVertex(side);
-    paint = hash(seed + 12.0);
 
     vec3 size = mix(vec3(2.2, 0.88, 5.0), vec3(1.94, 0.68, 2.95), cabin);
     vec3 point = local * size;
@@ -383,35 +349,46 @@ void main() {
     vec2 right = vec2(forward.y, -forward.x);
     vec2 groundPosition = center + right * point.x + forward * point.z;
     offset = vec3(groundPosition.x, point.y - CAMERA_Y, groundPosition.y);
-    bool hidden = red > 0.5 && redCar.w < 0.5;
-    gl_Position = hidden ? vec4(0.0, 0.0, 2.0, 1.0) : project(toView(offset));
+    gl_Position = place.w < 0.5 ? vec4(0.0, 0.0, 2.0, 1.0) : project(toView(offset));
 }
 `),
     fragment: fragment(/* glsl */ `
+// How much the traffic stands out: 0 over the city, 1 down in the chase.
+uniform float highlight;
 in vec3 local;
 in vec3 offset;
 flat in vec3 normal;
 flat in float cabin;
 flat in float paint;
-flat in float red;
+flat in int kind;
 
 void main() {
     vec3 color = mix(vec3(0.12, 0.42, 0.61), vec3(0.85, 0.23, 0.11), smoothstep(0.32, 0.74, paint));
     color = mix(color, vec3(0.65, 0.71, 0.78), step(0.75, paint));
+    if (kind == 2) color = vec3(0.92);
+    if (kind == 3) color *= 0.4;
     color *= 0.60 + 0.40 * max(normal.y, 0.0);
 
+    bool roof = cabin > 0.5 && normal.y > 0.5;
     if (cabin > 0.5 && abs(normal.y) < 0.5) {
         color = vec3(0.075, 0.16, 0.23) + vec3(0.18, 0.29, 0.35) * (local.y + 0.5);
     }
-    if (cabin < 0.5 && abs(normal.z) > 0.5) {
+    if (cabin < 0.5 && abs(normal.z) > 0.5 && kind != 3) {
         vec2 lamp = abs(vec2(abs(local.x) - 0.32, local.y - 0.10));
         vec2 edge = 1.0 - smoothstep(vec2(0.10, 0.15), vec2(0.15, 0.23), lamp);
         vec3 emissive = normal.z > 0.0 ? vec3(1.35, 1.54, 1.68) : vec3(1.65, 0.10, 0.07);
         color += emissive * edge.x * edge.y;
     }
 
-    // Alpha marks the red car, so the sketch pass can colour it.
-    outColor = vec4(fogged(color, length(offset - eye), offset.y + CAMERA_Y), 1.0 - red);
+    // Alpha marks the cars, so the sketch pass can colour them (see marker() there): traffic amber, the red
+    // car red, and the police blue, with a light bar flashing red and blue.
+    float mark = 0.25 * highlight;
+    if (kind == 1) mark = 1.0;
+    if (kind == 2) {
+        mark = 0.5;
+        if (roof) mark = local.x * sign(sin(time * 14.0)) > 0.0 ? 1.0 : 0.75;
+    }
+    outColor = vec4(fogged(color, length(offset - eye), offset.y + CAMERA_Y), 1.0 - mark);
 }
 `),
 };
@@ -518,6 +495,25 @@ float hatch(vec2 q, float angle, float spacing, float width) {
     return line * gaps;
 }
 
+// How strongly a car marked this pixel (see the cars' fragment shader), from its alpha.
+float carMark(vec2 p) {
+    ivec2 last = textureSize(scene, 0) - 1;
+    return 1.0 - texelFetch(scene, clamp(ivec2(p), ivec2(0), last), 0).a;
+}
+
+// The colour each car mark stands for: traffic at 0.25, police at 0.5, their light bar at 0.75 and 1, and the
+// red car at 1.
+vec3 marker(float code) {
+    const vec3 AMBER = vec3(1.0, 0.74, 0.16);
+    const vec3 BLUE = vec3(0.36, 0.56, 1.0);
+    const vec3 LIGHT = vec3(0.12, 0.4, 1.0);
+    const vec3 RED = vec3(1.0, 0.24, 0.06);
+    if (code < 0.25) return mix(vec3(1.0), AMBER, code / 0.25);
+    if (code < 0.5) return mix(AMBER, BLUE, (code - 0.25) / 0.25);
+    if (code < 0.75) return mix(BLUE, LIGHT, (code - 0.5) / 0.25);
+    return mix(LIGHT, RED, (code - 0.75) / 0.25);
+}
+
 float roundedBox(vec2 p, vec4 box, float radius) {
     vec2 half_ = box.zw * 0.5;
     radius = min(radius, min(half_.x, half_.y));
@@ -567,13 +563,17 @@ void main() {
     // Paper grain.
     float grain = noise(q * 0.75) * 0.67 + noise(q * 1.5 + 17.0) * 0.33;
 
-    float ink = max(edge, shade);
+    // Cars are coloured in rather than hatched.
+    float mark = carMark(p);
+    float ink = max(edge, shade * (1.0 - 0.7 * smoothstep(0.02, 0.2, mark)));
     vec3 color = mix(PAPER, INK, ink);
     color *= 1.0 - 0.06 * grain;
 
-    // The red car stays red, like the logo: paper turns red under it, the ink stays ink.
-    float redCar = 1.0 - texelFetch(scene, ivec2(p), 0).a;
-    color *= mix(vec3(1.0), vec3(1.0, 0.24, 0.06), redCar);
+    // The cars are coloured in, like the logo is: paper takes the colour, the ink stays ink. The code comes
+    // from the strongest mark around, so antialiased edges keep their car's colour instead of a neighbour's.
+    float code = max(max(mark, max(carMark(p + vec2(1.0, 0.0)), carMark(p - vec2(1.0, 0.0)))),
+        max(carMark(p + vec2(0.0, 1.0)), carMark(p - vec2(0.0, 1.0))));
+    if (code > 0.01) color *= mix(vec3(1.0), marker(code), clamp(mark / code, 0.0, 1.0));
 
     float pane = 0.0;
     for (int i = 0; i < 4; i++) {
@@ -590,7 +590,7 @@ void main() {
 export const COUNTS = {
     buildings: 32 * 40,
     buildingVertices: 3 * 36,
-    cars: 324 + 120 + 1,
+    cars: 324 + 120 + 1 + 3, // traffic, the red car, the police
     carVertices: 2 * 36,
     trees: 32 * 40 * 2,
     treeVertices: 2 * 36,

@@ -3,7 +3,7 @@ import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, 
 
 import { afterPageTransition } from '@/lib/transitions';
 import { cn } from '@/lib/utils';
-import type { CityControls } from '@/welcome/city';
+import type { CityControls, Game } from '@/welcome/city';
 
 import city from '../../images/city.webp';
 
@@ -18,19 +18,30 @@ export function CityLayout({ children }: { children: ReactNode }) {
         playing: false,
         throttle: 0,
         steer: 0,
+        round: 0,
     }));
     const [playing, setPlaying] = useState(false);
     const [ready, setReady] = useState(false);
+    const [game, setGame] = useState<Game>(NO_GAME);
     const play = useMemo(
         () => ({
             ready,
             playing,
             setPlaying,
             drive: (input: Partial<Pick<CityControls, 'throttle' | 'steer'>>) => Object.assign(controls, input),
+            game,
+            restart: () => controls.round++,
         }),
-        [controls, ready, playing],
+        [controls, ready, playing, game],
     );
     usePointer(controls);
+
+    useEffect(() => {
+        controls.onGame = setGame;
+        return () => {
+            controls.onGame = undefined;
+        };
+    }, [controls]);
 
     useEffect(() => {
         controls.playing = playing;
@@ -63,13 +74,21 @@ interface Play {
     setPlaying: (playing: boolean) => void;
     /** Drives the red car, from -1 to 1: reverse to forward, and left to right. */
     drive: (input: Partial<Pick<CityControls, 'throttle' | 'steer'>>) => void;
+    /** Stars for crashes, and whether the police caught the red car. */
+    game: Game;
+    /** Starts over after a game over, from where the red car stands. */
+    restart: () => void;
 }
+
+const NO_GAME: Game = { stars: 0, crashes: 0, health: 3, over: false, seconds: 0 };
 
 const CityPlay = createContext<Play>({
     ready: false,
     playing: false,
     setPlaying: () => undefined,
     drive: () => undefined,
+    game: NO_GAME,
+    restart: () => undefined,
 });
 
 /** Play with the city behind the page: zoom down to the red car, chase it, and drive it. */

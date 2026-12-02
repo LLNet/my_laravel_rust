@@ -1,9 +1,20 @@
 import { Link } from '@inertiajs/react';
-import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, PlayIcon, XIcon } from 'lucide-react';
+import {
+    ArrowDownIcon,
+    ArrowLeftIcon,
+    ArrowRightIcon,
+    ArrowUpIcon,
+    HeartIcon,
+    PlayIcon,
+    RotateCcwIcon,
+    StarIcon,
+    XIcon,
+} from 'lucide-react';
 import { useEffect } from 'react';
 
 import { Logo } from '@/components/logo';
 import { useCityPlay } from '@/layouts/city-layout';
+import type { Game } from '@/welcome/city';
 import { pageTransition } from '@/lib/transitions';
 import { cn } from '@/lib/utils';
 
@@ -65,7 +76,7 @@ export default function Welcome({ laravelVersion }: Props) {
  * arrow keys or WASD (or the touch pedals) take the wheel; Escape also ends the ride.
  */
 function PlayButton() {
-    const { ready, playing, setPlaying } = useCityPlay();
+    const { ready, playing, setPlaying, game } = useCityPlay();
     useDrivingKeys();
 
     // Leaving the page ends the ride.
@@ -87,7 +98,10 @@ function PlayButton() {
                 </span>
             </button>
 
-            {playing && (
+            {playing && <Wanted game={game} />}
+            {playing && game.over && <GameOver />}
+
+            {playing && !game.over && (
                 <>
                     <p className="absolute inset-x-0 bottom-6 mx-auto hidden w-fit animate-in rounded-full bg-zinc-950/65 px-4 py-1.5 text-xs text-zinc-200 duration-700 fade-in fill-mode-both delay-1500 pointer-fine:md:block">
                         <Key>↑</Key> <Key>↓</Key> drive · <Key>←</Key> <Key>→</Key> steer · <Key>Esc</Key> fly back up
@@ -113,6 +127,111 @@ function PlayButton() {
                 </>
             )}
         </>
+    );
+}
+
+const MAX_STARS = 5;
+
+const MAX_HEALTH = 3;
+
+/** The stars earned by crashing into cars; from three on, the police are coming, and the hearts count their rams. */
+function Wanted({ game }: { game: Game }) {
+    const { stars, health, over } = game;
+    const chased = stars >= 3 || health < MAX_HEALTH;
+
+    return (
+        <div className="absolute inset-x-0 top-6 z-10 flex animate-in flex-col items-center gap-2 duration-700 fade-in fill-mode-both delay-1500">
+            <div className="flex items-center gap-3 rounded-full border border-zinc-900/80 bg-[#f6f5f1]/85 px-3 py-1.5 shadow-sm">
+                <div role="img" aria-label={`${stars} of ${MAX_STARS} stars`} className="flex gap-1">
+                    {Array.from({ length: MAX_STARS }, (_, i) => (
+                        <StarIcon
+                            key={i < stars ? `on-${i}-${stars}` : `off-${i}`}
+                            className={cn(
+                                'size-5',
+                                i < stars
+                                    ? 'animate-in fill-[#f53003] text-zinc-900 duration-500 zoom-in-150'
+                                    : 'text-zinc-900/30',
+                            )}
+                        />
+                    ))}
+                </div>
+                {chased && (
+                    <div
+                        role="img"
+                        aria-label={`${health} of ${MAX_HEALTH} hearts`}
+                        className="flex animate-in gap-1 border-l border-zinc-900/20 pl-3 duration-500 fade-in"
+                    >
+                        {Array.from({ length: MAX_HEALTH }, (_, i) => (
+                            <HeartIcon
+                                key={i < health ? `on-${i}` : `off-${i}-${health}`}
+                                className={cn(
+                                    'size-5',
+                                    i < health
+                                        ? 'fill-[#f53003] text-zinc-900'
+                                        : 'animate-in text-zinc-900/30 duration-500 zoom-in-150',
+                                )}
+                            />
+                        ))}
+                    </div>
+                )}
+            </div>
+            {stars >= 3 && !over && (
+                <p className="animate-pulse rounded-full bg-zinc-950/70 px-3 py-1 text-xs font-medium tracking-wide text-zinc-100 uppercase">
+                    The police are after you
+                </p>
+            )}
+        </div>
+    );
+}
+
+/** When the police have wrecked the red car. */
+function GameOver() {
+    const { game, restart, setPlaying } = useCityPlay();
+
+    return (
+        <div className="absolute inset-0 z-20 flex items-center justify-center p-6">
+            <div
+                data-glass
+                role="alertdialog"
+                aria-labelledby="game-over"
+                className="flex w-full max-w-sm animate-in flex-col items-center gap-5 rounded-3xl border border-white/70 bg-white/45 px-8 py-10 text-center shadow-[0_20px_60px_-20px_rgba(0,0,0,0.35)] duration-700 fade-in zoom-in-95"
+            >
+                <h2 id="game-over" className="text-4xl font-semibold tracking-tight text-zinc-900">
+                    Game over
+                </h2>
+                <p className="text-zinc-700">The police wrecked your car.</p>
+                <dl className="grid grid-cols-2 gap-6 text-sm">
+                    <div>
+                        <dt className="text-zinc-500">Crashes</dt>
+                        <dd className="text-2xl font-semibold text-zinc-900 tabular-nums">{game.crashes}</dd>
+                    </div>
+                    <div>
+                        <dt className="text-zinc-500">On the run</dt>
+                        <dd className="text-2xl font-semibold text-zinc-900 tabular-nums">
+                            {Math.round(game.seconds)}s
+                        </dd>
+                    </div>
+                </dl>
+                <div className="flex flex-wrap justify-center gap-3">
+                    <button
+                        type="button"
+                        autoFocus
+                        onClick={restart}
+                        className="inline-flex items-center gap-2 rounded-full border border-zinc-900/80 bg-zinc-900 px-5 py-2.5 text-sm font-medium text-[#f6f5f1] hover:bg-[#f53003] hover:border-[#f53003]"
+                    >
+                        <RotateCcwIcon className="size-4" />
+                        Play again
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setPlaying(false)}
+                        className="rounded-full border border-zinc-900/80 bg-[#f6f5f1]/80 px-5 py-2.5 text-sm font-medium text-zinc-900 hover:border-[#f53003]/60 hover:bg-[#f53003]/10"
+                    >
+                        Fly back up
+                    </button>
+                </div>
+            </div>
+        </div>
     );
 }
 

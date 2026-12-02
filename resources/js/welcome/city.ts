@@ -1,5 +1,5 @@
 import { buildings, cars, COUNTS, ground, pencil, sky, trees } from './city-shaders';
-import { createRide } from './drive';
+import { createRide, type Game, type View } from './drive';
 
 /** What the page controls, kept up to date by it. */
 export interface CityControls {
@@ -10,7 +10,13 @@ export interface CityControls {
     /** Driving the red car, from -1 to 1: reverse to forward, and left to right. */
     throttle: number;
     steer: number;
+    /** Bumped to start the game over, after the police caught the red car. */
+    round: number;
+    /** Hears about the game: stars, crashes, and when it's over. */
+    onGame?: (game: Game) => void;
 }
+
+export type { Game };
 
 const STREET_TO_STREET = 50;
 const AVENUE_TO_AVENUE = 120;
@@ -42,6 +48,8 @@ export function renderCity(canvas: HTMLCanvasElement, controls: CityControls): (
     const target = offscreen(gl);
     const glass = new Float32Array(MAX_GLASS * 4);
     const glassRadius = new Float32Array(MAX_GLASS);
+    const carTexture = createCarTexture(gl);
+    let told = '';
 
     // Every vertex comes from gl_VertexID and gl_InstanceID: no buffers, one empty vertex array.
     const vertexArray = gl.createVertexArray();
@@ -65,7 +73,7 @@ export function renderCity(canvas: HTMLCanvasElement, controls: CityControls): (
         const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
         last = now;
 
-        const view = ride(dt, controls);
+        const view = ride(dt, seconds, controls);
         const { x, z } = view.origin;
         const camBlock = Math.floor(z / STREET_TO_STREET);
         const camBlockX = Math.floor(x / AVENUE_TO_AVENUE);
@@ -81,8 +89,15 @@ export function renderCity(canvas: HTMLCanvasElement, controls: CityControls): (
             eye: view.eye,
             yaw: view.yaw,
             pitch: view.pitch,
-            redCar: view.car ? [view.car.x, view.car.z, view.car.heading, 1] : [0, 0, 0, 0],
+            highlight: view.highlight,
         };
+        carTexture.update(view);
+
+        const game = JSON.stringify(view.game);
+        if (game !== told) {
+            told = game;
+            controls.onGame?.({ ...view.game });
+        }
 
         gl!.bindFramebuffer(gl!.FRAMEBUFFER, target.scene);
         gl!.depthMask(true);
@@ -101,6 +116,10 @@ export function renderCity(canvas: HTMLCanvasElement, controls: CityControls): (
         gl!.drawArraysInstanced(gl!.TRIANGLES, 0, COUNTS.buildingVertices, COUNTS.buildings);
 
         use(carProgram, uniforms);
+        gl!.activeTexture(gl!.TEXTURE1);
+        gl!.bindTexture(gl!.TEXTURE_2D, carTexture.texture);
+        gl!.uniform1i(gl!.getUniformLocation(carProgram, 'traffic'), 1);
+        gl!.activeTexture(gl!.TEXTURE0);
         gl!.drawArraysInstanced(gl!.TRIANGLES, 0, COUNTS.carVertices, COUNTS.cars);
 
         use(treeProgram, uniforms);
@@ -163,7 +182,51 @@ export function renderCity(canvas: HTMLCanvasElement, controls: CityControls): (
         resizeObserver?.disconnect();
         for (const program of programs) gl.deleteProgram(program);
         gl.deleteVertexArray(vertexArray);
+        gl.deleteTexture(carTexture.texture);
         target.dispose();
+    };
+}
+
+/**
+ * Where the cars are, for the car shader: one column per car, in the order traffic, the red car, the police.
+ * Row 0 holds x and z from the origin, heading, and whether it's out; row 1 its paint and what it is.
+ */
+function createCarTexture(gl: WebGL2RenderingContext) {
+    const data = new Float32Array(COUNTS.cars * 4 * 2);
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, COUNTS.cars, 2, 0, gl.RGBA, gl.FLOAT, null);
+
+    function put(
+        i: number,
+        car: { x: number; z: number; heading: number } | undefined,
+        origin: View['origin'],
+        paint: number,
+        kind: number,
+    ) {
+        const row = i * 4;
+        const looks = (COUNTS.cars + i) * 4;
+        if (!car) {
+            data[row + 3] = 0;
+            return;
+        }
+        data.set([car.x - origin.x, car.z - origin.z, car.heading, 1], row);
+        data.set([paint, kind, 0, 0], looks);
+    }
+
+    return {
+        texture,
+        update({ origin, traffic, car, police }: View) {
+            traffic.forEach((other, i) => put(i, other, origin, other.paint, other.wrecked ? 3 : 0));
+            put(traffic.length, car, origin, 0.8, 1);
+            for (let i = 0; i < COUNTS.cars - traffic.length - 1; i++) {
+                put(traffic.length + 1 + i, police[i], origin, 0, 2);
+            }
+            gl.bindTexture(gl.TEXTURE_2D, texture);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, COUNTS.cars, 2, gl.RGBA, gl.FLOAT, data);
+        },
     };
 }
 
