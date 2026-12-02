@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { FieldError, Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AdminLayout } from '@/layouts/admin-layout';
-import { formatDate } from '@/lib/utils';
+import { useDateFormat } from '@/lib/utils';
 import type { BlockedIp, ScanReport } from '@/types';
 
 interface Props {
@@ -20,6 +20,7 @@ interface Props {
 }
 
 export default function BlockedIpsIndex({ blocked_ips, last_scan }: Props) {
+    const formatDate = useDateFormat();
     const [length, setLength] = useState('day');
 
     return (

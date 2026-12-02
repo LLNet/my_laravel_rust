@@ -7,7 +7,7 @@ import { defineConfig, lazyPlugins } from 'vite-plus';
 
 const js = new URL('./resources/js', import.meta.url).pathname;
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
     lint: {
         ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**'],
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
@@ -33,9 +33,14 @@ export default defineConfig({
     resolve: {
         alias: { '@': js },
     },
+    // The production SSR bundle holds its packages, so the image runs it with Node alone. The dev server
+    // can't inline CommonJS packages such as React, so it loads them from node_modules.
+    ssr: {
+        noExternal: command === 'build' ? true : undefined,
+    },
     server: {
         host: 'localhost',
         // The app writes to storage/ and Cargo to target/: neither is a change to the frontend.
         watch: { ignored: ['**/storage/**', '**/target/**'] },
     },
-});
+}));

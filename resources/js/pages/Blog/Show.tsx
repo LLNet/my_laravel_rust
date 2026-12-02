@@ -2,9 +2,12 @@ import { Head, Link } from '@inertiajs/react';
 
 import { Blocks } from '@/components/blocks/render';
 import { SiteLayout } from '@/layouts/site-layout';
+import { useDateFormat } from '@/lib/utils';
 import type { Post } from '@/types';
 
 export default function BlogShow({ post }: { post: Post }) {
+    const formatDate = useDateFormat();
+
     return (
         <SiteLayout>
             <Head title={post.title}>{post.excerpt && <meta name="description" content={post.excerpt} />}</Head>
@@ -16,8 +19,8 @@ export default function BlogShow({ post }: { post: Post }) {
                     </Link>
                     <h1 className="font-serif text-5xl leading-tight tracking-tight">{post.title}</h1>
                     {post.published_at && (
-                        <time className="text-sm text-muted-foreground">
-                            {new Date(post.published_at).toLocaleDateString(undefined, { dateStyle: 'long' })}
+                        <time dateTime={post.published_at} className="text-sm text-muted-foreground">
+                            {formatDate(post.published_at, { time: false })}
                         </time>
                     )}
                     {post.excerpt && <p className="text-xl leading-8 text-zinc-600">{post.excerpt}</p>}

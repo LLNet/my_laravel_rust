@@ -6,10 +6,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { AdminLayout } from '@/layouts/admin-layout';
-import { formatDate } from '@/lib/utils';
+import { useDateFormat } from '@/lib/utils';
 import type { Post } from '@/types';
 
 export default function PostsIndex({ posts }: { posts: Paginated<Post> }) {
+    const formatDate = useDateFormat();
     return (
         <AdminLayout
             title="Posts"

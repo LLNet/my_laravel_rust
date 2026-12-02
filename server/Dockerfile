@@ -7,9 +7,11 @@
 # through is sent to the build.
 #
 # The image holds the binary (migrations built in), public/ with the Vite
-# build, and resources/views/. No source code, no Node, no Rust toolchain.
+# build, resources/views/, and the server-side rendering bundle (bootstrap/ssr)
+# with the node binary that runs it. No source code, no node_modules, no Rust
+# toolchain.
 
-# --- 1. Frontend: Vite (React + Tailwind) → public/build ----------------------
+# --- 1. Frontend: Vite (React + Tailwind) → public/build, bootstrap/ssr --------
 FROM node:24-trixie-slim AS assets
 WORKDIR /build
 COPY package.json package-lock.json ./
@@ -19,7 +21,9 @@ RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY vite.config.ts tsconfig.json ./
 COPY resources ./resources
 COPY public ./public
-RUN npm run build
+# The SSR bundle holds its packages (vite.config.ts: ssr.noExternal), so it
+# runs with node alone.
+RUN npm run build:ssr
 
 # --- 2. The binary --------------------------------------------------------------
 FROM rust:1.100.0-slim-trixie AS build
@@ -49,11 +53,14 @@ WORKDIR /app
 
 COPY --from=build /my_laravel ./my_laravel
 COPY --from=assets /build/public ./public
+COPY --from=assets /build/bootstrap/ssr ./bootstrap/ssr
+COPY --from=assets /usr/local/bin/node /usr/local/bin/node
 COPY resources/views ./resources/views
 
 USER app
 ENV APP_ENV=production \
     APP_DEBUG=false \
+    INERTIA_SSR=true \
     SERVER_HOST=0.0.0.0 \
     SERVER_PORT=8000 \
     LOG_CHANNEL=stderr

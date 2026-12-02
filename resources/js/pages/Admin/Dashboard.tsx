@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { AdminLayout } from '@/layouts/admin-layout';
-import { formatDate } from '@/lib/utils';
+import { useDateFormat } from '@/lib/utils';
 import type { BlockedIp, ScanReport } from '@/types';
 
 interface Props {
@@ -15,6 +15,7 @@ interface Props {
 }
 
 export default function Dashboard({ stats, recent_blocks, last_scan }: Props) {
+    const formatDate = useDateFormat();
     return (
         <AdminLayout
             title="Dashboard"

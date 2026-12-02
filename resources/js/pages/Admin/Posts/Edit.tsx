@@ -11,7 +11,7 @@ import { Switch } from '@/components/ui/checkbox';
 import { Input, Textarea } from '@/components/ui/input';
 import { FieldError, Label } from '@/components/ui/label';
 import { AdminLayout } from '@/layouts/admin-layout';
-import { cn, formatDate } from '@/lib/utils';
+import { cn, useDateFormat } from '@/lib/utils';
 import type { Block, Post } from '@/types';
 
 interface Props {
@@ -38,6 +38,7 @@ function slugify(text: string) {
 }
 
 export default function EditPost({ post, languages }: Props) {
+    const formatDate = useDateFormat();
     const [mode, setMode] = useState<'edit' | 'preview'>('edit');
     const [slugTouched, setSlugTouched] = useState(post !== null);
 

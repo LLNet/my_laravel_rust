@@ -2,6 +2,7 @@ import { Head, Link } from '@inertiajs/react';
 
 import { type Paginated, Pagination } from '@/components/pagination';
 import { SiteLayout } from '@/layouts/site-layout';
+import { useDateFormat } from '@/lib/utils';
 
 interface PostSummary {
     title: string;
@@ -10,11 +11,9 @@ interface PostSummary {
     published_at: string | null;
 }
 
-function day(value: string | null) {
-    return value ? new Date(value).toLocaleDateString(undefined, { dateStyle: 'long' }) : '';
-}
-
 export default function BlogIndex({ posts }: { posts: Paginated<PostSummary> }) {
+    const formatDate = useDateFormat();
+
     return (
         <SiteLayout>
             <Head title="Blog" />
@@ -28,7 +27,12 @@ export default function BlogIndex({ posts }: { posts: Paginated<PostSummary> }) 
                     {posts.data.map((post) => (
                         <article key={post.slug} className="group py-8 first:pt-0">
                             <Link href={`/blog/${post.slug}`} className="flex flex-col gap-2">
-                                <time className="text-sm text-muted-foreground">{day(post.published_at)}</time>
+                                <time
+                                    dateTime={post.published_at ?? undefined}
+                                    className="text-sm text-muted-foreground"
+                                >
+                                    {formatDate(post.published_at, { time: false })}
+                                </time>
                                 <h2 className="text-2xl font-semibold tracking-tight transition group-hover:text-brand">
                                     {post.title}
                                 </h2>

@@ -1,4 +1,4 @@
-# Production: the app + queue worker + scheduler + Postgres + Caddy.
+# Production: the app + SSR + queue worker + scheduler + Postgres + Caddy.
 # Settings in .env (copy .env.example). The images are built on your PC and
 # loaded here by push.sh; this server needs Docker and nothing else.
 name: my-laravel
@@ -55,6 +55,19 @@ services:
     # Lets in-flight requests finish (SERVER_SHUTDOWN_TIMEOUT defaults to 20 s).
     stop_grace_period: 30s
     mem_limit: 512m
+
+  # Server-side rendering: node runs the page bundle from the same image. It
+  # shares the app's network, because the app asks 127.0.0.1:13714 to render a
+  # page. If it's down, pages still work: the browser renders them instead.
+  ssr:
+    image: my-laravel:latest
+    restart: unless-stopped
+    network_mode: service:app
+    entrypoint: ["node", "bootstrap/ssr/app.js"]
+    depends_on:
+      - app
+    mem_limit: 256m
+    logging: *logging
 
   # Queued jobs: the same image, another command.
   worker:

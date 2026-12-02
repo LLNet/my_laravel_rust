@@ -1,7 +1,8 @@
 # Deploying
 
-The server runs everything in Docker: Caddy (HTTPS) → the app, plus a queue
-worker, the scheduler and Postgres. Images are built on your PC and sent over
+The server runs everything in Docker: Caddy (HTTPS) → the app, plus the
+server-side rendering process (`ssr`), a queue worker, the scheduler and
+Postgres. Images are built on your PC and sent over
 SSH by `push.sh`; the server needs only Docker.
 
 ## First time
@@ -40,7 +41,7 @@ seconds the app restarts.
 | Database shell | `docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'` |
 | Backup now | `./backup.sh` (add it to cron: see the top of the file) |
 | Restore | `./restore.sh backups/my-laravel-….sql.gz` |
-| Restart | `docker compose restart app worker scheduler` |
+| Restart | `docker compose restart app ssr worker scheduler` (`ssr` shares the app's network, so restart it with the app) |
 | New admin | `docker compose run --rm -it migrate admin:create` |
 | Firewall scan now | `docker compose run --rm migrate firewall:scan` |
 | Blocklist Caddy uses | `docker compose exec caddy cat /firewall/blocked.caddy` |
