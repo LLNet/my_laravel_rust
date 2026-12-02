@@ -1,9 +1,9 @@
 import { usePage } from '@inertiajs/react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { afterPageTransition } from '@/lib/transitions';
 import { cn } from '@/lib/utils';
-import type { Pointer } from '@/welcome/city';
+import type { CityControls } from '@/welcome/city';
 
 import city from '../../images/city.webp';
 
@@ -13,33 +13,57 @@ import city from '../../images/city.webp';
  */
 export function CityLayout({ children }: { children: ReactNode }) {
     const { component } = usePage();
-    const pointer = usePointer();
+    const [controls] = useState<CityControls>(() => ({ pointer: { x: 0, y: 0 }, playing: false }));
+    const [playing, setPlaying] = useState(false);
+    const [ready, setReady] = useState(false);
+    const play = useMemo(() => ({ ready, playing, setPlaying }), [ready, playing]);
+    usePointer(controls);
+
+    useEffect(() => {
+        controls.playing = playing;
+    }, [controls, playing]);
 
     return (
-        <div className="relative isolate">
-            <div aria-hidden className="fixed inset-0 -z-10 bg-[#f6f5f1]">
-                <div
-                    className={cn(
-                        'absolute inset-0 transition-opacity duration-1000',
-                        component === 'Welcome' ? 'opacity-100' : 'opacity-40',
-                    )}
-                >
-                    <City pointer={pointer} />
+        <CityPlay.Provider value={play}>
+            <div className="relative isolate">
+                <div aria-hidden className="fixed inset-0 -z-10 bg-[#f6f5f1]">
+                    <div
+                        className={cn(
+                            'absolute inset-0 transition-opacity duration-1000',
+                            component === 'Welcome' ? 'opacity-100' : 'opacity-40',
+                        )}
+                    >
+                        <City controls={controls} ready={ready} onReady={setReady} />
+                    </div>
                 </div>
+                {children}
             </div>
-            {children}
-        </div>
+        </CityPlay.Provider>
     );
+}
+
+interface Play {
+    /** Whether the city is drawing, so it can be played with. */
+    ready: boolean;
+    /** Whether the camera is chasing the red car. */
+    playing: boolean;
+    setPlaying: (playing: boolean) => void;
+}
+
+const CityPlay = createContext<Play>({ ready: false, playing: false, setPlaying: () => undefined });
+
+/** Play with the city behind the page: zoom down to the red car and chase it. */
+export function useCityPlay(): Play {
+    return useContext(CityPlay);
 }
 
 /**
  * Follows the pointer smoothly, from -1 to 1 on each axis: as --px and --py on the document for the logo's
- * tilt, and in the returned object for the city's camera.
+ * tilt, and in the controls for the city's camera.
  */
-function usePointer(): Pointer {
-    const [pointer] = useState<Pointer>(() => ({ x: 0, y: 0 }));
-
+function usePointer(controls: CityControls) {
     useEffect(() => {
+        const { pointer } = controls;
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
         const target = { x: 0, y: 0 };
@@ -66,18 +90,23 @@ function usePointer(): Pointer {
             window.removeEventListener('pointermove', follow);
             cancelAnimationFrame(frame);
         };
-    }, [pointer]);
-
-    return pointer;
+    }, [controls]);
 }
 
 /**
  * Draws the city with WebGL2 as an ink sketch. Until it renders, and wherever it can't (no JavaScript, no
  * WebGL2), a still of its first frame stands in; the canvas fades in over it.
  */
-function City({ pointer }: { pointer: Pointer }) {
+function City({
+    controls,
+    ready,
+    onReady,
+}: {
+    controls: CityControls;
+    ready: boolean;
+    onReady: (ready: boolean) => void;
+}) {
     const canvas = useRef<HTMLCanvasElement>(null);
-    const [rendering, setRendering] = useState(false);
 
     useEffect(() => {
         let stop: (() => void) | undefined;
@@ -85,11 +114,11 @@ function City({ pointer }: { pointer: Pointer }) {
 
         afterPageTransition()
             .then(() => import('../welcome/city'))
-            .then(({ renderCity }) => (cancelled ? () => undefined : renderCity(canvas.current!, pointer)))
+            .then(({ renderCity }) => (cancelled ? () => undefined : renderCity(canvas.current!, controls)))
             .then((dispose) => {
                 if (cancelled) return dispose();
                 stop = dispose;
-                setRendering(true);
+                onReady(true);
             })
             .catch((error: unknown) => {
                 if (import.meta.env.DEV) console.error(error);
@@ -99,7 +128,7 @@ function City({ pointer }: { pointer: Pointer }) {
             cancelled = true;
             stop?.();
         };
-    }, [pointer]);
+    }, [controls, onReady]);
 
     return (
         <>
@@ -108,7 +137,7 @@ function City({ pointer }: { pointer: Pointer }) {
                 ref={canvas}
                 className={cn(
                     'pointer-events-none absolute inset-0 size-full transition-opacity duration-700',
-                    rendering ? 'opacity-100' : 'opacity-0',
+                    ready ? 'opacity-100' : 'opacity-0',
                 )}
             />
         </>

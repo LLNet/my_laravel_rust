@@ -10,7 +10,12 @@ uniform float aspect;
 uniform float camZ;
 uniform float camBlock;
 uniform float camOffset;
-uniform vec2 pointer;
+// The camera: where it is, from its usual place above the city, and which way it looks.
+uniform vec3 eye;
+uniform float yaw;
+uniform float pitch;
+// How far ahead of the usual camera the red car is, or -1 while it isn't out.
+uniform float carAhead;
 
 const float AX = 120.0; // avenue to avenue
 const float AW = 20.0; // avenue width
@@ -25,10 +30,11 @@ const int CARS_PER_LANE = 18;
 const int AVENUE_CARS = 324; // 9 avenues * 2 directions * CARS_PER_LANE
 const int CARS_PER_STREET = 6;
 const int STREET_CARS = 120; // 20 streets * CARS_PER_STREET
+const int RED_CAR = AVENUE_CARS + STREET_CARS;
+const float RED_CAR_X = 7.6;
 const float CAR_LOOP = 1000.0;
 
 const float CAMERA_Y = 210.0;
-const float PITCH = 0.41;
 const float FOCAL = 1.85;
 const float NEAR = 1.0;
 const float FAR = 1400.0;
@@ -53,14 +59,11 @@ float noise(vec2 p) {
     );
 }
 
-float pitch() {
-    return PITCH + pointer.y * 0.05;
-}
-
-// From an offset to the camera to view space: x right, y up, z forward.
+// From an offset to the usual camera to view space: x right, y up, z forward.
 vec3 toView(vec3 offset) {
-    float a = 0.24 + pointer.x * 0.11;
-    float p = pitch();
+    offset -= eye;
+    float a = yaw;
+    float p = pitch;
     vec3 turned = vec3(offset.x * cos(a) - offset.z * sin(a), offset.y, offset.x * sin(a) + offset.z * cos(a));
     return vec3(turned.x, turned.y * cos(p) + turned.z * sin(p), turned.z * cos(p) - turned.y * sin(p));
 }
@@ -151,7 +154,7 @@ in vec2 ndc;
 void main() {
     // Back from screen to world: the height of the view ray.
     vec3 ray = normalize(vec3(ndc.x * aspect / FOCAL, ndc.y / FOCAL, 1.0));
-    float p = pitch();
+    float p = pitch;
     float up = ray.y * cos(p) - ray.z * sin(p);
 
     vec3 color = mix(HAZE, SKY, smoothstep(-0.05, 0.32, up));
@@ -209,7 +212,7 @@ void main() {
     float crossing = line(abs(street) - 7.0, 0.85) * step(0.48, fract(avenue / 1.35));
     color += vec3(0.22) * crossing * onAvenue;
 
-    outColor = vec4(fogged(color, length(position), 0.0), 1.0);
+    outColor = vec4(fogged(color, length(position - eye.xz), 0.0), 1.0);
 }
 `),
 };
@@ -312,7 +315,7 @@ void main() {
     color *= 0.64 + 0.36 * max(dot(normal, SUN), 0.0);
     color *= mix(0.70, 1.0, smoothstep(0.0, 27.0, height));
 
-    outColor = vec4(fogged(color, length(offset), height), 1.0);
+    outColor = vec4(fogged(color, length(offset - eye), height), 1.0);
 }
 `),
 };
@@ -325,13 +328,20 @@ out vec3 offset;
 flat out vec3 normal;
 flat out float cabin;
 flat out float paint;
+flat out float red;
 
 void main() {
     int instance = gl_InstanceID;
     vec2 center;
     vec2 forward;
     vec2 seed;
-    if (instance < AVENUE_CARS) {
+    red = 0.0;
+    if (instance == RED_CAR) {
+        center = vec2(RED_CAR_X, carAhead);
+        forward = vec2(0.0, 1.0);
+        seed = vec2(0.0);
+        red = 1.0;
+    } else if (instance < AVENUE_CARS) {
         int lane = instance / CARS_PER_LANE;
         float slot = float(instance % CARS_PER_LANE);
         float direction = lane % 2 == 0 ? 1.0 : -1.0;
@@ -368,7 +378,8 @@ void main() {
     vec2 right = vec2(forward.y, -forward.x);
     vec2 groundPosition = center + right * point.x + forward * point.z;
     offset = vec3(groundPosition.x, point.y - CAMERA_Y, groundPosition.y);
-    gl_Position = project(toView(offset));
+    bool hidden = red > 0.5 && carAhead < 0.0;
+    gl_Position = hidden ? vec4(0.0, 0.0, 2.0, 1.0) : project(toView(offset));
 }
 `),
     fragment: fragment(/* glsl */ `
@@ -377,6 +388,7 @@ in vec3 offset;
 flat in vec3 normal;
 flat in float cabin;
 flat in float paint;
+flat in float red;
 
 void main() {
     vec3 color = mix(vec3(0.12, 0.42, 0.61), vec3(0.85, 0.23, 0.11), smoothstep(0.32, 0.74, paint));
@@ -393,7 +405,8 @@ void main() {
         color += emissive * edge.x * edge.y;
     }
 
-    outColor = vec4(fogged(color, length(offset), offset.y + CAMERA_Y), 1.0);
+    // Alpha marks the red car, so the sketch pass can colour it.
+    outColor = vec4(fogged(color, length(offset - eye), offset.y + CAMERA_Y), 1.0 - red);
 }
 `),
 };
@@ -433,7 +446,7 @@ void main() {
     vec3 leaf = mix(vec3(0.24, 0.42, 0.24), vec3(0.42, 0.55, 0.27), seed);
     vec3 color = mix(vec3(0.39, 0.32, 0.25), leaf, canopy);
     color *= 0.72 + 0.28 * max(dot(normal, SUN), 0.0);
-    outColor = vec4(fogged(color, length(offset), offset.y + CAMERA_Y), 1.0);
+    outColor = vec4(fogged(color, length(offset - eye), offset.y + CAMERA_Y), 1.0);
 }
 `),
 };
@@ -553,6 +566,10 @@ void main() {
     vec3 color = mix(PAPER, INK, ink);
     color *= 1.0 - 0.06 * grain;
 
+    // The red car stays red, like the logo: paper turns red under it, the ink stays ink.
+    float redCar = 1.0 - texelFetch(scene, ivec2(p), 0).a;
+    color *= mix(vec3(1.0), vec3(1.0, 0.24, 0.06), redCar);
+
     float pane = 0.0;
     for (int i = 0; i < 4; i++) {
         if (i >= glassCount) break;
@@ -568,7 +585,7 @@ void main() {
 export const COUNTS = {
     buildings: 32 * 40,
     buildingVertices: 3 * 36,
-    cars: 324 + 120,
+    cars: 324 + 120 + 1,
     carVertices: 2 * 36,
     trees: 32 * 40 * 2,
     treeVertices: 2 * 36,

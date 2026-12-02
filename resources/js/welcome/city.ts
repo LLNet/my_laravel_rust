@@ -1,13 +1,23 @@
 import { buildings, cars, COUNTS, ground, pencil, sky, trees } from './city-shaders';
 
-/** Where the pointer is, from -1 to 1 on each axis; the page keeps it up to date. */
-export interface Pointer {
-    x: number;
-    y: number;
+/** What the page controls, kept up to date by it: the pointer, from -1 to 1 on each axis, and play. */
+export interface CityControls {
+    pointer: { x: number; y: number };
+    /** Whether the camera chases the red car instead of drifting over the city. */
+    playing: boolean;
 }
 
 const STREET_TO_STREET = 50;
 const SPEED = 4;
+const CAMERA_Y = 210;
+
+// The red car: it drives in the outer lane of the middle avenue, faster than the traffic it overtakes.
+const CAR_SPEED = 22;
+const CAR_X = 7.6;
+const CAR_START = 120; // how far ahead of the camera it appears
+const CAR_GONE = 700; // how far ahead it has vanished into the haze
+const CHASE = { x: CAR_X - 1.2, height: 4.2, behind: 10.5, pitch: 0.13 };
+const ZOOM_SECONDS = 2.6;
 const MAX_PIXEL_RATIO = 1.5;
 const MAX_GLASS = 4;
 
@@ -19,7 +29,7 @@ type Uniforms = Record<string, number | readonly number[]>;
  * last pass draws it to the canvas as an ink sketch. Throws when WebGL2 isn't there; returns a function that stops
  * drawing and frees the GPU.
  */
-export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => void {
+export function renderCity(canvas: HTMLCanvasElement, controls: CityControls): () => void {
     // The canvas itself only receives the sketch pass, so it needs neither depth nor antialiasing.
     const gl = canvas.getContext('webgl2', {
         antialias: false,
@@ -44,6 +54,10 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const start = performance.now();
+    let last = start;
+    let camZ = 0;
+    let carZ: number | undefined; // world z; set while the red car is out
+    let zoom = 0; // from 0, over the city, to 1, behind the red car
     let frame = requestAnimationFrame(draw);
     const resizeObserver = reducedMotion ? new ResizeObserver(() => draw(performance.now())) : undefined;
     resizeObserver?.observe(canvas);
@@ -54,7 +68,21 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
 
         // The first frame matches the still image the page shows until the city renders.
         const seconds = reducedMotion ? 0 : Math.max(0, (now - start) / 1000);
-        const camZ = seconds * SPEED;
+        const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+        last = now;
+
+        const playing = controls.playing && !reducedMotion;
+        if (playing && carZ === undefined) carZ = camZ + CAR_START;
+        zoom = Math.min(1, Math.max(0, zoom + ((playing ? 1 : -1) * dt) / ZOOM_SECONDS));
+        const t = zoom * zoom * (3 - 2 * zoom);
+
+        // While chasing, the city scrolls with the car, so the car stays among the buildings.
+        camZ += (SPEED + (CAR_SPEED - SPEED) * t) * dt;
+        if (carZ !== undefined) carZ += CAR_SPEED * dt;
+        const carAhead = carZ === undefined ? 0 : carZ - camZ;
+        if (!playing && zoom === 0 && carAhead > CAR_GONE) carZ = undefined;
+
+        const { x, y } = reducedMotion ? { x: 0, y: 0 } : controls.pointer;
         const camBlock = Math.floor(camZ / STREET_TO_STREET);
         const uniforms: Uniforms = {
             time: seconds,
@@ -62,7 +90,10 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
             camZ,
             camBlock,
             camOffset: camZ - camBlock * STREET_TO_STREET,
-            pointer: reducedMotion ? [0, 0] : [pointer.x, pointer.y],
+            eye: [CHASE.x * t, (CHASE.height - CAMERA_Y) * t, (carAhead - CHASE.behind) * t],
+            yaw: mix(0.24 + x * 0.11, x * 0.35, t),
+            pitch: mix(0.41 + y * 0.05, CHASE.pitch + y * 0.06, t),
+            carAhead: carZ === undefined ? -1 : carAhead,
         };
 
         gl!.bindFramebuffer(gl!.FRAMEBUFFER, target.scene);
@@ -134,7 +165,8 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
             const location = gl!.getUniformLocation(program, name);
             if (!location) continue;
             if (typeof value === 'number') gl!.uniform1f(location, value);
-            else gl!.uniform2f(location, value[0], value[1]);
+            else if (value.length === 2) gl!.uniform2f(location, value[0], value[1]);
+            else gl!.uniform3f(location, value[0], value[1], value[2]);
         }
     }
 
@@ -151,6 +183,10 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
  * Where the scene is drawn: a multisampled color and depth buffer, resolved each frame into a texture that
  * the sketch pass reads.
  */
+function mix(a: number, b: number, t: number) {
+    return a + (b - a) * t;
+}
+
 function offscreen(gl: WebGL2RenderingContext) {
     const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) as number);
     const scene = gl.createFramebuffer();
