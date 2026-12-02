@@ -8,7 +8,6 @@ export interface Pointer {
 
 const STREET_TO_STREET = 50;
 const SPEED = 4;
-const INTRO_SECONDS = 3;
 const MAX_PIXEL_RATIO = 1.5;
 
 type Uniforms = Record<string, number | readonly number[]>;
@@ -50,13 +49,12 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
         if (!reducedMotion) frame = requestAnimationFrame(draw);
         resize();
 
-        const elapsed = (now - start) / 1000;
-        const seconds = reducedMotion ? 30 : elapsed;
+        // The first frame matches the still image the page shows until the city renders.
+        const seconds = reducedMotion ? 0 : Math.max(0, (now - start) / 1000);
         const camZ = seconds * SPEED;
         const camBlock = Math.floor(camZ / STREET_TO_STREET);
         const uniforms: Uniforms = {
             time: seconds,
-            intro: reducedMotion ? 1 : Math.min(1, elapsed / INTRO_SECONDS),
             aspect: canvas.width / canvas.height,
             camZ,
             camBlock,

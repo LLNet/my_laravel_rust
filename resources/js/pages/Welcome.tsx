@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Logo } from '@/components/logo';
 import { afterPageTransition, pageTransition } from '@/lib/transitions';
 
+import city from '../../images/city.webp';
 import laravel from '../../images/laravel.svg';
 import type { Pointer } from '../welcome/city';
 
@@ -92,7 +93,10 @@ function usePointer(element: React.RefObject<HTMLElement | null>): Pointer {
     return pointer;
 }
 
-/** Draws the city with WebGL2 as an ink sketch, with a soft shadow in its place where that fails. */
+/**
+ * Draws the city with WebGL2 as an ink sketch. Until it renders, and wherever it can't (no JavaScript, no
+ * WebGL2), a still of its first frame stands in; the canvas fades in over it.
+ */
 function City({ pointer }: { pointer: Pointer }) {
     const canvas = useRef<HTMLCanvasElement>(null);
     const [rendering, setRendering] = useState(false);
@@ -121,13 +125,17 @@ function City({ pointer }: { pointer: Pointer }) {
 
     return (
         <>
-            {!rendering && (
-                <div
-                    aria-hidden
-                    className="absolute inset-x-0 bottom-0 h-2/3 bg-[radial-gradient(ellipse_at_bottom,#18181b22_0%,transparent_65%)]"
-                />
-            )}
-            <canvas ref={canvas} aria-hidden className="pointer-events-none absolute inset-0 size-full" />
+            <img
+                src={city}
+                alt=""
+                aria-hidden
+                className="pointer-events-none absolute inset-0 size-full object-cover"
+            />
+            <canvas
+                ref={canvas}
+                aria-hidden
+                className={`pointer-events-none absolute inset-0 size-full transition-opacity duration-700 ${rendering ? 'opacity-100' : 'opacity-0'}`}
+            />
         </>
     );
 }

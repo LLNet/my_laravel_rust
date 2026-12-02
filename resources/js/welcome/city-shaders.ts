@@ -6,7 +6,6 @@ precision highp float;
 precision highp int;
 
 uniform float time;
-uniform float intro;
 uniform float aspect;
 uniform float camZ;
 uniform float camBlock;
@@ -124,10 +123,6 @@ Building building(int instance) {
     } else if (b.zone == 3.0) {
         height = 0.0;
     }
-
-    float grow = clamp(intro * 1.8 - r1 * 0.8, 0.0, 1.0);
-    grow = 1.0 - pow(1.0 - grow, 3.0);
-    height *= grow;
 
     b.height = height;
     b.seed = hash(id + 5.7);
