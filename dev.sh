@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 # Postgres + Caddy for development (dev/compose.yaml)
-dc() { docker compose -f dev/compose.yaml "$@"; }
+dc() { mkdir -p storage/caddy-logs storage/firewall; docker compose -f dev/compose.yaml "$@"; }
 app() { cargo run -q -- "$@"; }
 
 step=0

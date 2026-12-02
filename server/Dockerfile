@@ -43,7 +43,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home app
 # storage/ is a volume in compose.yaml; a new volume takes this folder's owner.
-RUN mkdir -p /app/storage/app /app/storage/logs && chown -R app:app /app/storage
+RUN mkdir -p /app/storage/app /app/storage/logs /app/storage/firewall /app/storage/caddy-logs \
+    && chown -R app:app /app/storage
 WORKDIR /app
 
 COPY --from=build /my_laravel ./my_laravel

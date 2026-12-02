@@ -25,8 +25,13 @@ services:
   caddy:
     image: caddy:2.11-alpine
     network_mode: host
+    # Reloads Caddy when the app's firewall rewrites the blocklist.
+    entrypoint: ["/bin/sh", "/usr/local/bin/run-caddy"]
     volumes:
       - ./caddy:/etc/caddy:ro
+      - ../server/caddy/run.sh:/usr/local/bin/run-caddy:ro
+      - ../storage/caddy-logs:/var/log/caddy # JSON access log, read by the app
+      - ../storage/firewall:/firewall # blocklist, written by the app
       - caddy_data:/data
       - caddy_config:/config
     restart: unless-stopped

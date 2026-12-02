@@ -14,13 +14,19 @@
         "check:fix": "vp check --fix"
     },
     "dependencies": {
+        "@dnd-kit/core": "^6.3.1",
+        "@dnd-kit/sortable": "^10.0.0",
+        "@dnd-kit/utilities": "^3.2.2",
         "@inertiajs/react": "^3.8.0",
         "@inertiajs/vite": "^3.8.0",
         "@tailwindcss/vite": "^4.3.3",
         "@types/react": "^19.3.0",
         "@types/react-dom": "^19.3.0",
         "@vitejs/plugin-react": "^6.1.1",
+        "class-variance-authority": "^0.7.1",
+        "clsx": "^2.1.1",
         "lucide-react": "^1.86.0",
+        "prism-react-renderer": "^2.4.1",
         "radix-ui": "^1.8.1",
         "react": "^19.3.0",
         "react-dom": "^19.3.0",
@@ -40,8 +46,8 @@
         "vite-plus": "1.8.0"
     },
     "overrides": {
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-        "@modelcontextprotocol/server": "^2.4.0"
+        "@modelcontextprotocol/server": "^2.4.0",
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
     },
     "engines": {
         "node": "^22.18.0 || ^24.11.0 || >=26.0.0"

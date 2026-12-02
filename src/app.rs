@@ -1,4 +1,5 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
 use laravel::{Application, inertia, model};
 
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
@@ -25,6 +26,10 @@ pub fn configure() -> ApplicationBuilder {
             {
                 tracing::warn!("trusting no proxies: {error}");
             }
+
+            // The post editor sends its blocks as one JSON field: code and empty captions stay as typed...
+            middleware.replace(TrimStrings::except(["blocks"]));
+            middleware.replace(ConvertEmptyStringsToNull::except(["blocks"]));
 
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))

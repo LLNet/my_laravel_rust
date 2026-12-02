@@ -12,6 +12,10 @@
 # Vite SSR bundle
 /bootstrap/ssr
 
+# Caddy's access log and the firewall's blocklist (dev/compose.yaml)
+/storage/caddy-logs
+/storage/firewall
+
 # Local environment
 .env
 /.cargo/config.local.toml

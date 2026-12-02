@@ -18,6 +18,11 @@ SSH by `push.sh`; the server needs only Docker.
    ```
 4. From your PC again: `server/push.sh user@server`. Migrations run, the site
    starts, and Caddy fetches the certificate.
+5. Make your admin account (asks for email, name and password), then sign in
+   at `https://your-domain/login`:
+   ```sh
+   docker compose run --rm -it migrate admin:create
+   ```
 
 ## Every deploy
 
@@ -36,6 +41,23 @@ seconds the app restarts.
 | Backup now | `./backup.sh` (add it to cron: see the top of the file) |
 | Restore | `./restore.sh backups/my-laravel-….sql.gz` |
 | Restart | `docker compose restart app worker scheduler` |
+| New admin | `docker compose run --rm -it migrate admin:create` |
+| Firewall scan now | `docker compose run --rm migrate firewall:scan` |
+| Blocklist Caddy uses | `docker compose exec caddy cat /firewall/blocked.caddy` |
 
 Keep the `postgres`, `storage` and `caddy_data` volumes: they hold the
 database, uploaded files and certificates.
+
+## Firewall
+
+Caddy writes every request as JSON to the `caddy_logs` volume. Each minute the
+scheduler reads the new lines and blocks addresses that ask for scanner paths
+(`/wp-login.php`, `/.env` …), send too many requests in a minute, or hit many
+missing pages. Blocks are listed, added and removed in the admin under
+**Firewall**. The app writes them to `/firewall/blocked.caddy` (the `firewall`
+volume); Caddy checks that file every 5 seconds and reloads when it changes,
+so blocked addresses get a `403` without reaching the app.
+
+Put your own address in `FIREWALL_ALLOW` in `.env` so you can never lock
+yourself out; private and Docker addresses are never blocked. The limits are
+in `.env.example`.

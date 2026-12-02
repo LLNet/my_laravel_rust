@@ -5,6 +5,8 @@ import react from '@vitejs/plugin-react';
 import laravel from 'laravel-vite-plugin';
 import { defineConfig, lazyPlugins } from 'vite-plus';
 
+const js = new URL('./resources/js', import.meta.url).pathname;
+
 export default defineConfig({
     lint: {
         ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**'],
@@ -14,7 +16,7 @@ export default defineConfig({
         printWidth: 120,
         tabWidth: 4,
         singleQuote: true,
-        ignorePatterns: ['**/*.md', 'resources/views/**'],
+        ignorePatterns: ['**/*.md', 'resources/views/**', 'server/**', 'dev/**'],
     },
     plugins: lazyPlugins(() => [
         laravel({
@@ -28,6 +30,9 @@ export default defineConfig({
         tailwindcss(),
         wgslVitePlugin(),
     ]),
+    resolve: {
+        alias: { '@': js },
+    },
     server: {
         host: 'localhost',
         // The app writes to storage/ and Cargo to target/: neither is a change to the frontend.
