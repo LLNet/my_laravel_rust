@@ -20,6 +20,12 @@ pub fn configure() -> ApplicationBuilder {
                 .health("/up");
         })
         .with_middleware(|middleware, _| {
+            if let Ok(proxies) = std::env::var("TRUSTED_PROXIES")
+                && let Err(error) = middleware.try_trust_proxies(proxies.split(','))
+            {
+                tracing::warn!("trusting no proxies: {error}");
+            }
+
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware);

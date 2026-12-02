@@ -1,0 +1,16 @@
+# Used by docker build -f server/Dockerfile (context = repository root).
+# Everything is left out except what the image is built from.
+*
+!Cargo.toml
+!Cargo.lock
+!build.rs
+!src/
+!database/
+!package.json
+!package-lock.json
+!vite.config.ts
+!tsconfig.json
+!resources/
+!public/
+public/build
+public/hot

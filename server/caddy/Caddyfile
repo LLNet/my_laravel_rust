@@ -1,0 +1,46 @@
+# Production edge proxy:
+#
+#   visitor ──HTTPS──► Caddy (:443, Let's Encrypt) ──► app:8000
+#
+# DOMAIN comes from .env. Caddy gets the certificate itself on first start;
+# ports 80 and 443 must be open and the domain's A record must point here.
+# Certificates live in the caddy_data volume: keep it.
+
+# While the app is down or restarting, a maintenance page instead of an error.
+(fallback) {
+	handle_errors {
+		@unavailable expression {http.error.status_code} in [502, 503, 504]
+		handle @unavailable {
+			rewrite * /maintenance.html
+			root * /etc/caddy/errors
+			file_server {
+				status 503
+			}
+		}
+	}
+}
+
+{$DOMAIN} {
+	import fallback
+	encode zstd gzip
+
+	# Paths this app never has (PHP, WordPress, dot files): what scanners
+	# try. Answered here, so they never reach the app. Never /.well-known/.
+	@attack path *.php *.php/* /wp-* /xmlrpc.php /.env* /.git /.git/* /.aws/* /.ssh/* /.svn/* /phpmyadmin* /vendor/* /cgi-bin/* *.sql *.sql.gz *.bak *.swp /server-status* /actuator/*
+	respond @attack 404
+
+	# Vite's output has hashed names: cache for a year.
+	header /build/assets/* Cache-Control "public, max-age=31536000, immutable"
+
+	reverse_proxy app:8000
+
+	log {
+		output stdout
+		format console
+	}
+}
+
+# www → the bare domain.
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}

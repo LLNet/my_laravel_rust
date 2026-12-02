@@ -1,0 +1,16 @@
+# Dev proxy: http://localhost → the app on 127.0.0.1:8000. Plain HTTP (no
+# certificate warnings); production is HTTPS (server/caddy/Caddyfile).
+{
+	# only this machine, not the LAN
+	default_bind 127.0.0.1
+	auto_https off
+}
+
+http://localhost {
+	reverse_proxy 127.0.0.1:8000
+
+	log {
+		output stdout
+		format console
+	}
+}

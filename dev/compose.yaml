@@ -1,0 +1,37 @@
+# Local development: Postgres + Caddy. The app itself runs on this machine
+# (`./dev.sh run`: cargo + Vite, reloading on change). Production is in
+# server/compose.yaml. Start with ./dev.sh setup.
+name: my-laravel-dev
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: laravel
+      # Local only: no password, as .env.example's DATABASE_URL expects. Never reuse.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:5432:5432" # only this machine
+    volumes:
+      - postgres:/var/lib/postgresql
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d laravel"]
+      interval: 2s
+      retries: 30
+
+  # Host network: Caddy binds port 80 on this machine and reaches the app on
+  # 127.0.0.1:8000, so http://localhost works like production's front door.
+  caddy:
+    image: caddy:2.11-alpine
+    network_mode: host
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  postgres:
+  caddy_data:
+  caddy_config:
