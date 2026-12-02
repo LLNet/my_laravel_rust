@@ -19,12 +19,12 @@ export default function Welcome({ laravelVersion }: Props) {
     return (
         <div
             ref={page}
-            className="relative flex min-h-svh flex-col items-center justify-center overflow-hidden bg-[#0b0b0a] text-zinc-300"
+            className="relative flex min-h-svh flex-col items-center justify-center overflow-hidden bg-[#f6f5f1] text-zinc-800"
         >
             <City pointer={pointer} />
             <div
                 aria-hidden
-                className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_50%_40%_at_center,#16181bea_0%,#16181baf_42%,transparent_100%)]"
+                className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_50%_40%_at_center,#f6f5f1f2_0%,#f6f5f1c0_42%,transparent_100%)]"
             />
 
             <main className="relative flex flex-col items-center gap-10 px-6 text-center">
@@ -32,14 +32,14 @@ export default function Welcome({ laravelVersion }: Props) {
                     <Logo className="w-64 overflow-visible sm:w-80" />
                 </div>
 
-                <p className="max-w-md animate-in text-lg leading-8 text-zinc-200 duration-1000 fade-in fill-mode-both slide-in-from-bottom-3 delay-1200">
+                <p className="max-w-md animate-in text-lg leading-8 text-zinc-800 duration-1000 fade-in fill-mode-both slide-in-from-bottom-3 delay-1200">
                     Code, servers and the things I build.
                 </p>
 
                 <Link
                     href="/blog"
                     viewTransition={pageTransition}
-                    className="group inline-flex animate-in items-center gap-2 rounded-full border border-white/10 bg-white/5 px-5 py-2.5 text-sm font-medium text-zinc-100 backdrop-blur transition duration-1000 fade-in fill-mode-both delay-1500 hover:border-[#f53003]/60 hover:bg-[#f53003]/10"
+                    className="group inline-flex animate-in items-center gap-2 rounded-full border border-zinc-900/80 bg-[#f6f5f1]/80 px-5 py-2.5 text-sm font-medium text-zinc-900 backdrop-blur transition duration-1000 fade-in fill-mode-both delay-1500 hover:border-[#f53003]/60 hover:bg-[#f53003]/10"
                 >
                     Read the blog
                     <ArrowRightIcon className="size-4 transition group-hover:translate-x-0.5" />
@@ -92,7 +92,7 @@ function usePointer(element: React.RefObject<HTMLElement | null>): Pointer {
     return pointer;
 }
 
-/** Draws the city with WebGL2, in pencil, with a soft glow in its place where that fails. */
+/** Draws the city with WebGL2 as an ink sketch, with a soft shadow in its place where that fails. */
 function City({ pointer }: { pointer: Pointer }) {
     const canvas = useRef<HTMLCanvasElement>(null);
     const [rendering, setRendering] = useState(false);
@@ -124,7 +124,7 @@ function City({ pointer }: { pointer: Pointer }) {
             {!rendering && (
                 <div
                     aria-hidden
-                    className="absolute inset-x-0 bottom-0 h-2/3 bg-[radial-gradient(ellipse_at_bottom,#f5300355_0%,transparent_65%)]"
+                    className="absolute inset-x-0 bottom-0 h-2/3 bg-[radial-gradient(ellipse_at_bottom,#18181b22_0%,transparent_65%)]"
                 />
             )}
             <canvas ref={canvas} aria-hidden className="pointer-events-none absolute inset-0 size-full" />

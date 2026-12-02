@@ -443,9 +443,10 @@ void main() {
 `),
 };
 
-// The pencil-drawing look, applied to the finished frame: graphite tones, contour lines from a 3x3
-// Laplacian, and paper grain. It runs here on the GPU instead of as a CSS/SVG filter on the canvas,
-// which browsers (Firefox above all) redo on the CPU for every frame.
+// The ink-sketch look, applied to the finished frame: white paper, wobbly ink outlines from a Sobel filter,
+// and pencil hatching that crosses over itself as the tone gets darker. Lines are measured in CSS pixels so
+// the strokes look the same on every screen. It runs on the GPU instead of as a CSS/SVG filter on the
+// canvas, which browsers (Firefox above all) redo on the CPU for every frame.
 export const pencil = {
     vertex: /* glsl */ `#version 300 es
 void main() {
@@ -458,13 +459,11 @@ precision highp float;
 
 uniform sampler2D scene;
 uniform float pixelRatio;
+uniform float time;
 out vec4 outColor;
 
-float graphite(ivec2 p) {
-    ivec2 last = textureSize(scene, 0) - 1;
-    vec3 c = texelFetch(scene, clamp(p, ivec2(0), last), 0).rgb;
-    return dot(c, vec3(0.2126, 0.7152, 0.0722));
-}
+const vec3 PAPER = vec3(0.965, 0.96, 0.945);
+const vec3 INK = vec3(0.07, 0.07, 0.08);
 
 float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -481,20 +480,57 @@ float noise(vec2 p) {
     );
 }
 
+float luma(vec2 p) {
+    ivec2 last = textureSize(scene, 0) - 1;
+    vec3 c = texelFetch(scene, clamp(ivec2(p), ivec2(0), last), 0).rgb;
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// One set of parallel strokes at the given angle, spacing and width (CSS pixels). The strokes waver and
+// break up along their length, like lines drawn by hand.
+float hatch(vec2 q, float angle, float spacing, float width) {
+    vec2 across = vec2(cos(angle), sin(angle));
+    vec2 along = vec2(-across.y, across.x);
+    float t = dot(q, across) / spacing + (noise(q * 0.045) - 0.5) * 0.6;
+    float stroke = floor(t);
+    float d = abs(fract(t) - 0.5) * spacing;
+    float line = 1.0 - smoothstep(width * 0.5, width * 0.5 + 0.9, d);
+    float gaps = smoothstep(0.18, 0.4, noise(vec2(dot(q, along) * 0.05, stroke * 7.13)));
+    return line * gaps;
+}
+
 void main() {
-    ivec2 p = ivec2(gl_FragCoord.xy);
-    float g = graphite(p);
-    vec3 shading = g * vec3(0.62, 0.61, 0.58) + vec3(0.36, 0.35, 0.34);
+    vec2 p = gl_FragCoord.xy;
+    vec2 q = p / pixelRatio;
 
-    float laplacian = graphite(p + ivec2(1, 0)) + graphite(p - ivec2(1, 0))
-        + graphite(p + ivec2(0, 1)) + graphite(p - ivec2(0, 1)) - 4.0 * g;
-    vec3 drawing = shading * clamp(laplacian + 1.0, 0.0, 1.0);
+    // The outlines boil a little, a few times a second, like an animated sketch.
+    float boil = floor(time * 5.0);
+    vec2 wobble = (vec2(noise(q * 0.06 + boil * 3.1), noise(q * 0.06 - boil * 1.7)) - 0.5) * 2.4 * pixelRatio;
+    vec2 e = p + wobble;
+    float o = pixelRatio;
+    float tl = luma(e + vec2(-o, o)), t = luma(e + vec2(0.0, o)), tr = luma(e + vec2(o, o));
+    float l = luma(e + vec2(-o, 0.0)), r = luma(e + vec2(o, 0.0));
+    float bl = luma(e + vec2(-o, -o)), b = luma(e + vec2(0.0, -o)), br = luma(e + vec2(o, -o));
+    float gx = (tr + 2.0 * r + br) - (tl + 2.0 * l + bl);
+    float gy = (tl + 2.0 * t + tr) - (bl + 2.0 * b + br);
+    float edge = smoothstep(0.16, 0.42, length(vec2(gx, gy)));
+    edge *= 0.6 + 0.4 * noise(q * 0.2 + boil);
 
-    // Paper grain, fixed to the screen at about 0.75 cycles per CSS pixel.
-    vec2 q = gl_FragCoord.xy / pixelRatio * 0.75;
-    float grain = noise(q) * 0.67 + noise(q * 2.0 + 17.0) * 0.33;
-    float a = 0.16 * grain;
-    outColor = vec4(mix(drawing, vec3(0.19, 0.17, 0.14), a), 1.0);
+    // Tone: 1 is bare paper, 0 the darkest shadow. Only the darker half of the scene gets strokes.
+    float tone = smoothstep(0.1, 0.75, luma(p));
+    float shade = 0.0;
+    shade = max(shade, hatch(q, 0.785, 7.0, mix(1.1, 0.5, tone)) * (1.0 - smoothstep(0.45, 0.6, tone)));
+    shade = max(shade, hatch(q, -0.785, 7.0, 0.8) * (1.0 - smoothstep(0.22, 0.36, tone)));
+    shade = max(shade, hatch(q, 0.2, 4.5, 0.9) * (1.0 - smoothstep(0.06, 0.16, tone)));
+    shade *= 0.6;
+
+    // Paper grain.
+    float grain = noise(q * 0.75) * 0.67 + noise(q * 1.5 + 17.0) * 0.33;
+
+    float ink = max(edge, shade);
+    vec3 color = mix(PAPER, INK, ink);
+    color *= 1.0 - 0.06 * grain;
+    outColor = vec4(color, 1.0);
 }
 `,
 };

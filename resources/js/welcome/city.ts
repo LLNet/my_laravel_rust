@@ -16,11 +16,11 @@ type Uniforms = Record<string, number | readonly number[]>;
 /**
  * Draws the city into the canvas with WebGL2, which every current browser has (WebGPU is still
  * missing from Firefox and Chrome on Linux). The scene renders into an offscreen multisampled buffer, and a
- * last pass draws it to the canvas in pencil. Throws when WebGL2 isn't there; returns a function that stops
+ * last pass draws it to the canvas as an ink sketch. Throws when WebGL2 isn't there; returns a function that stops
  * drawing and frees the GPU.
  */
 export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => void {
-    // The canvas itself only receives the pencil pass, so it needs neither depth nor antialiasing.
+    // The canvas itself only receives the sketch pass, so it needs neither depth nor antialiasing.
     const gl = canvas.getContext('webgl2', {
         antialias: false,
         depth: false,
@@ -38,7 +38,7 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
     // Every vertex comes from gl_VertexID and gl_InstanceID: no buffers, one empty vertex array.
     const vertexArray = gl.createVertexArray();
     gl.bindVertexArray(vertexArray);
-    gl.clearColor(0.043, 0.043, 0.039, 1);
+    gl.clearColor(0.965, 0.96, 0.945, 1);
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const start = performance.now();
@@ -91,7 +91,7 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
         gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
         gl!.disable(gl!.DEPTH_TEST);
         gl!.bindTexture(gl!.TEXTURE_2D, target.texture);
-        use(pencilProgram, { pixelRatio: canvas.width / Math.max(1, canvas.clientWidth) });
+        use(pencilProgram, { pixelRatio: canvas.width / Math.max(1, canvas.clientWidth), time: seconds });
         gl!.drawArrays(gl!.TRIANGLES, 0, 3);
     }
 
@@ -128,7 +128,7 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
 
 /**
  * Where the scene is drawn: a multisampled color and depth buffer, resolved each frame into a texture that
- * the pencil pass reads.
+ * the sketch pass reads.
  */
 function offscreen(gl: WebGL2RenderingContext) {
     const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) as number);
