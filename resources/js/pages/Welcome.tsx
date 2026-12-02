@@ -1,42 +1,99 @@
+import { Link } from '@inertiajs/react';
+import { ArrowRightIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { Logo } from '@/components/logo';
+import { afterPageTransition, pageTransition } from '@/lib/transitions';
+
 import laravel from '../../images/laravel.svg';
-import sky from '../../images/sky.webp';
+import type { Pointer } from '../welcome/city';
 
 interface Props {
     laravelVersion: string;
 }
 
-const docs = 'https://laravel.com/rust/docs';
-
 export default function Welcome({ laravelVersion }: Props) {
-    return (
-        <>
-            <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-white text-[#706f6c]">
-                <Terrain />
+    const page = useRef<HTMLDivElement>(null);
+    const pointer = usePointer(page);
 
-                <footer className="absolute inset-x-0 bottom-6 flex items-center justify-center gap-4">
-                    <img
-                        src={laravel}
-                        alt="Laravel"
-                        title={`Laravel for Rust v${laravelVersion}`}
-                        className="h-6 w-auto opacity-65"
-                    />
-                    <a
-                        href={docs}
-                        target="_blank"
-                        className="font-medium text-zinc-450 underline decoration-zinc-500/30 underline-offset-4 transition hover:decoration-zinc-500 text-[11px]"
-                    >
-                        Documentation
-                    </a>
-                </footer>
-            </div>
-        </>
+    return (
+        <div
+            ref={page}
+            className="relative flex min-h-svh flex-col items-center justify-center overflow-hidden bg-[#0b0b0a] text-zinc-300"
+        >
+            <City pointer={pointer} />
+            <div
+                aria-hidden
+                className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_50%_40%_at_center,#0b0b0acc_0%,transparent_100%)]"
+            />
+
+            <main className="relative flex flex-col items-center gap-10 px-6 text-center">
+                <div className="lnl-tilt [view-transition-name:lnl-logo]">
+                    <Logo className="w-64 overflow-visible sm:w-80" />
+                </div>
+
+                <p className="max-w-md animate-in text-lg leading-8 text-zinc-400 duration-1000 fade-in fill-mode-both slide-in-from-bottom-3 delay-1200">
+                    Code, servers and the things I build.
+                </p>
+
+                <Link
+                    href="/blog"
+                    viewTransition={pageTransition}
+                    className="group inline-flex animate-in items-center gap-2 rounded-full border border-white/10 bg-white/5 px-5 py-2.5 text-sm font-medium text-zinc-100 backdrop-blur transition duration-1000 fade-in fill-mode-both delay-1500 hover:border-[#f53003]/60 hover:bg-[#f53003]/10"
+                >
+                    Read the blog
+                    <ArrowRightIcon className="size-4 transition group-hover:translate-x-0.5" />
+                </Link>
+            </main>
+
+            <footer className="absolute inset-x-0 bottom-6 flex items-center justify-center gap-2 text-[11px] text-zinc-600">
+                <img src={laravel} alt="" className="h-4 w-auto opacity-40 invert" />
+                Laravel for Rust v{laravelVersion}
+            </footer>
+        </div>
     );
 }
 
-/** Draws the WebGPU terrain, keeping the sky image for browsers without WebGPU. */
-function Terrain() {
+/**
+ * Follows the pointer smoothly, from -1 to 1 on each axis: as --px and --py on the element for the logo's
+ * tilt, and in the returned object for the city's camera.
+ */
+function usePointer(element: React.RefObject<HTMLElement | null>): Pointer {
+    const [pointer] = useState<Pointer>(() => ({ x: 0, y: 0 }));
+
+    useEffect(() => {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+        const target = { x: 0, y: 0 };
+        let frame = 0;
+
+        function follow(event: PointerEvent) {
+            target.x = (event.clientX / window.innerWidth) * 2 - 1;
+            target.y = (event.clientY / window.innerHeight) * 2 - 1;
+        }
+
+        function step() {
+            pointer.x += (target.x - pointer.x) * 0.06;
+            pointer.y += (target.y - pointer.y) * 0.06;
+            element.current?.style.setProperty('--px', pointer.x.toFixed(4));
+            element.current?.style.setProperty('--py', pointer.y.toFixed(4));
+            frame = requestAnimationFrame(step);
+        }
+
+        window.addEventListener('pointermove', follow);
+        frame = requestAnimationFrame(step);
+
+        return () => {
+            window.removeEventListener('pointermove', follow);
+            cancelAnimationFrame(frame);
+        };
+    }, [element, pointer]);
+
+    return pointer;
+}
+
+/** Draws the city with WebGL2, with a soft glow in its place where that fails. */
+function City({ pointer }: { pointer: Pointer }) {
     const canvas = useRef<HTMLCanvasElement>(null);
     const [rendering, setRendering] = useState(false);
 
@@ -44,27 +101,30 @@ function Terrain() {
         let stop: (() => void) | undefined;
         let cancelled = false;
 
-        import('../welcome/terrain')
-            .then(({ renderTerrain }) => renderTerrain(canvas.current!))
+        afterPageTransition()
+            .then(() => import('../welcome/city'))
+            .then(({ renderCity }) => (cancelled ? () => undefined : renderCity(canvas.current!, pointer)))
             .then((dispose) => {
                 if (cancelled) return dispose();
                 stop = dispose;
                 setRendering(true);
             })
-            .catch(() => undefined);
+            .catch((error: unknown) => {
+                if (import.meta.env.DEV) console.error(error);
+            });
 
         return () => {
             cancelled = true;
             stop?.();
         };
-    }, []);
+    }, [pointer]);
 
     return (
         <>
             {!rendering && (
                 <div
-                    className="absolute inset-0 bg-cover bg-top bg-no-repeat opacity-20"
-                    style={{ backgroundImage: `url(${sky})` }}
+                    aria-hidden
+                    className="absolute inset-x-0 bottom-0 h-2/3 bg-[radial-gradient(ellipse_at_bottom,#f5300355_0%,transparent_65%)]"
                 />
             )}
             <canvas ref={canvas} aria-hidden className="pointer-events-none absolute inset-0 size-full" />

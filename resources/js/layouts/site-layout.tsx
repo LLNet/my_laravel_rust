@@ -1,6 +1,8 @@
 import { Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
+import { LogoMark } from '@/components/logo';
+import { pageTransition } from '@/lib/transitions';
 import type { SharedProps } from '@/types';
 
 export function SiteLayout({ children }: { children: ReactNode }) {
@@ -10,9 +12,9 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         <div className="flex min-h-screen flex-col bg-background">
             <header className="border-b">
                 <div className="mx-auto flex max-w-3xl items-center justify-between px-6 py-5">
-                    <Link href="/" className="flex items-center gap-2 font-semibold">
-                        <span className="size-2.5 rounded-full bg-brand" />
-                        {props.name}
+                    <Link href="/" viewTransition={pageTransition} className="text-brand transition hover:opacity-80">
+                        <LogoMark className="h-5 w-auto [view-transition-name:lnl-logo]" />
+                        <span className="sr-only">{props.name}</span>
                     </Link>
                     <nav className="flex items-center gap-5 text-sm text-muted-foreground">
                         <Link href="/blog" className="transition hover:text-foreground">
