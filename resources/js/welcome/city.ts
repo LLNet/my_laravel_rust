@@ -1,4 +1,4 @@
-import { buildings, COUNTS, ground, lights, sky } from './city-shaders';
+import { buildings, cars, COUNTS, ground, sky, trees } from './city-shaders';
 
 /** Where the pointer is, from -1 to 1 on each axis; the page keeps it up to date. */
 export interface Pointer {
@@ -7,14 +7,14 @@ export interface Pointer {
 }
 
 const STREET_TO_STREET = 50;
-const SPEED = 6;
+const SPEED = 4;
 const INTRO_SECONDS = 3;
 const MAX_PIXEL_RATIO = 1.5;
 
 type Uniforms = Record<string, number | readonly number[]>;
 
 /**
- * Draws the night city into the canvas with WebGL2, which every current browser has (WebGPU is still
+ * Draws the city into the canvas with WebGL2, which every current browser has (WebGPU is still
  * missing from Firefox and Chrome on Linux). Throws when WebGL2 isn't there; returns a function that stops
  * drawing and frees the GPU.
  */
@@ -22,19 +22,22 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
     const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('WebGL2 is not available.');
 
-    const programs = [sky, ground, buildings, lights].map((source) => link(gl, source.vertex, source.fragment));
-    const [skyProgram, groundProgram, buildingProgram, lightProgram] = programs;
+    const programs = [sky, ground, buildings, cars, trees].map((source) => link(gl, source.vertex, source.fragment));
+    const [skyProgram, groundProgram, buildingProgram, carProgram, treeProgram] = programs;
 
     // Every vertex comes from gl_VertexID and gl_InstanceID: no buffers, one empty vertex array.
-    gl.bindVertexArray(gl.createVertexArray());
+    const vertexArray = gl.createVertexArray();
+    gl.bindVertexArray(vertexArray);
     gl.clearColor(0.043, 0.043, 0.039, 1);
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const start = performance.now();
     let frame = requestAnimationFrame(draw);
+    const resizeObserver = reducedMotion ? new ResizeObserver(() => draw(performance.now())) : undefined;
+    resizeObserver?.observe(canvas);
 
     function draw(now: number) {
-        frame = requestAnimationFrame(draw);
+        if (!reducedMotion) frame = requestAnimationFrame(draw);
         resize();
 
         const elapsed = (now - start) / 1000;
@@ -42,17 +45,16 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
         const camZ = seconds * SPEED;
         const camBlock = Math.floor(camZ / STREET_TO_STREET);
         const uniforms: Uniforms = {
-            resolution: [canvas.width, canvas.height],
             time: seconds,
             intro: reducedMotion ? 1 : Math.min(1, elapsed / INTRO_SECONDS),
             aspect: canvas.width / canvas.height,
-            pixelRatio: canvas.width / Math.max(1, canvas.clientWidth),
             camZ,
             camBlock,
             camOffset: camZ - camBlock * STREET_TO_STREET,
             pointer: reducedMotion ? [0, 0] : [pointer.x, pointer.y],
         };
 
+        gl!.depthMask(true);
         gl!.clear(gl!.COLOR_BUFFER_BIT | gl!.DEPTH_BUFFER_BIT);
 
         gl!.disable(gl!.DEPTH_TEST);
@@ -62,17 +64,16 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
 
         gl!.enable(gl!.DEPTH_TEST);
         gl!.depthFunc(gl!.LEQUAL);
-        gl!.depthMask(true);
         use(groundProgram, uniforms);
         gl!.drawArrays(gl!.TRIANGLES, 0, 6);
         use(buildingProgram, uniforms);
         gl!.drawArraysInstanced(gl!.TRIANGLES, 0, COUNTS.buildingVertices, COUNTS.buildings);
 
-        gl!.depthMask(false);
-        gl!.enable(gl!.BLEND);
-        gl!.blendFunc(gl!.ONE, gl!.ONE);
-        use(lightProgram, uniforms);
-        gl!.drawArraysInstanced(gl!.TRIANGLES, 0, 6, COUNTS.lights);
+        use(carProgram, uniforms);
+        gl!.drawArraysInstanced(gl!.TRIANGLES, 0, COUNTS.carVertices, COUNTS.cars);
+
+        use(treeProgram, uniforms);
+        gl!.drawArraysInstanced(gl!.TRIANGLES, 0, COUNTS.treeVertices, COUNTS.trees);
     }
 
     function resize() {
@@ -98,8 +99,9 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
 
     return () => {
         cancelAnimationFrame(frame);
+        resizeObserver?.disconnect();
         for (const program of programs) gl.deleteProgram(program);
-        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        gl.deleteVertexArray(vertexArray);
     };
 }
 
@@ -116,6 +118,7 @@ function link(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: 
             throw new Error(`City shader: ${gl.getShaderInfoLog(shader)}`);
         }
         gl.attachShader(program, shader);
+        gl.deleteShader(shader);
     }
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {

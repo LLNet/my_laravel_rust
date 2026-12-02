@@ -1,20 +1,13 @@
-// GLSL ES 3.0 (WebGL2) for the night city: a Manhattan-like grid of long avenues running away from
-// the camera and short cross streets, towers with setbacks and spires, lit windows, and traffic.
-// Four programs share the common part: the sky, the ground, the buildings, and the lights.
-//
-// World space: x across the avenues, y up, z along them. The camera rides above the avenue at x = 0,
-// moving toward +z. Positions are built relative to the camera (camBlock and camOffset come from
-// JavaScript in double precision), so the city stays exact however long the page is open.
+// World space: x crosses the avenues, y is up, and z follows the avenues.
+// Geometry is positioned relative to the camera so the city can scroll continuously.
 
 const common = /* glsl */ `#version 300 es
 precision highp float;
 precision highp int;
 
-uniform vec2 resolution;
 uniform float time;
 uniform float intro;
 uniform float aspect;
-uniform float pixelRatio;
 uniform float camZ;
 uniform float camBlock;
 uniform float camOffset;
@@ -29,22 +22,22 @@ const float LD = 19.0; // lot depth: (SZ - SW) / 2
 const int COLUMNS = 32; // 8 blocks of 4 lots across
 const float BLOCKS_X = 8.0;
 
-const int CARS_PER_LANE = 36;
-const int AVENUE_CARS = 648; // 9 avenues * 2 directions * CARS_PER_LANE
+const int CARS_PER_LANE = 18;
+const int AVENUE_CARS = 324; // 9 avenues * 2 directions * CARS_PER_LANE
 const int CARS_PER_STREET = 6;
 const int STREET_CARS = 120; // 20 streets * CARS_PER_STREET
 const float CAR_LOOP = 1000.0;
 
-const float CAMERA_Y = 150.0;
-const float PITCH = 0.36;
-const float FOCAL = 1.8;
+const float CAMERA_Y = 210.0;
+const float PITCH = 0.41;
+const float FOCAL = 1.85;
 const float NEAR = 1.0;
 const float FAR = 1400.0;
-const float FOG_DENSITY = 0.0024;
+const float FOG_DENSITY = 0.00072;
 
-const vec3 SKY = vec3(0.043, 0.043, 0.039); // the page's #0b0b0a
-const vec3 HAZE = vec3(0.085, 0.032, 0.022);
-const vec3 EMBER = vec3(0.961, 0.188, 0.012);
+const vec3 SKY = vec3(0.52, 0.68, 0.78);
+const vec3 HAZE = vec3(0.76, 0.81, 0.81);
+const vec3 SUN = vec3(-0.49, 0.78, -0.39);
 
 float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -67,7 +60,7 @@ float pitch() {
 
 // From an offset to the camera to view space: x right, y up, z forward.
 vec3 toView(vec3 offset) {
-    float a = pointer.x * 0.12;
+    float a = 0.24 + pointer.x * 0.11;
     float p = pitch();
     vec3 turned = vec3(offset.x * cos(a) - offset.z * sin(a), offset.y, offset.x * sin(a) + offset.z * cos(a));
     return vec3(turned.x, turned.y * cos(p) + turned.z * sin(p), turned.z * cos(p) - turned.y * sin(p));
@@ -88,7 +81,7 @@ struct Building {
     vec2 size;
     float height;
     float base; // height of the lower block; the crown sits above it
-    float spire;
+    float zone; // 0 masonry row buildings, 1 mid-rise, 2 towers, 3 park
     float seed;
 };
 
@@ -113,29 +106,32 @@ Building building(int instance) {
         blockZ * SZ + SW * 0.5 + (lotZ + 0.5) * LD - camOffset
     );
 
-    // Neighbourhoods: some stretches of the avenue are midtown, some are low-rise.
-    float district = 0.45 + noise(vec2(worldBlock * 0.09, blockX * 0.4)) * 1.1;
-    float height = (14.0 + 46.0 * pow(r2, 2.2)) * district;
-    if (r3 > 0.94) {
-        height = (110.0 + 170.0 * r4) * (0.65 + 0.45 * district);
-    }
-    if (r4 < 0.04) {
-        height = 0.0; // a plaza
-    }
-    // The camera flies along the middle avenue: the blocks beside it stay below it.
-    if (abs(b.center.x) < AX) {
-        height = min(height, CAMERA_Y * 0.7);
+    float district = noise(vec2(worldBlock * 0.11, blockX * 0.62) + vec2(3.0, 7.0));
+    bool mainAvenue = abs(b.center.x) < 70.0;
+    b.zone = district + r3 * 0.32 > 0.57 ? 2.0 : (r2 > 0.28 ? 1.0 : 0.0);
+    if (r3 < 0.075) b.zone = 3.0;
+
+    b.center += vec2(r4 - 0.5, r2 - 0.5) * 2.0;
+    float height = 13.0 + r2 * 13.0;
+    b.size = vec2(19.0 + r1 * 4.0, 14.0 + r4 * 3.0);
+    if (b.zone == 1.0) {
+        height = 25.0 + pow(r2, 1.4) * 58.0;
+    } else if (b.zone == 2.0) {
+        height = 62.0 + pow(r2, 1.65) * 138.0;
+        if (r4 > 0.84) height += 90.0 + 100.0 * r1;
+        if (mainAvenue) height = min(height, 118.0 + 48.0 * r1);
+        b.size = vec2(17.0 + r1 * 6.0, 13.0 + r4 * 4.0);
+    } else if (b.zone == 3.0) {
+        height = 0.0;
     }
 
     float grow = clamp(intro * 1.8 - r1 * 0.8, 0.0, 1.0);
     grow = 1.0 - pow(1.0 - grow, 3.0);
     height *= grow;
 
-    b.size = vec2(LW, LD) - (1.0 + r1 * 2.5) * 2.0;
     b.height = height;
-    b.base = height > 70.0 ? height * 0.62 : height;
-    b.spire = height > 170.0 ? 28.0 * grow : 0.0;
     b.seed = hash(id + 5.7);
+    b.base = b.zone == 2.0 ? height * mix(0.52, 0.91, r4) : height;
     return b;
 }
 `;
@@ -143,7 +139,7 @@ Building building(int instance) {
 const vertex = (body: string) => `${common}\n${body}`;
 const fragment = (body: string) => `${common}\nout vec4 outColor;\n${body}`;
 
-// Sky: a fullscreen triangle behind everything, dark above and ember haze at the horizon.
+// Sky gradient behind the city.
 export const sky = {
     vertex: vertex(/* glsl */ `
 out vec2 ndc;
@@ -164,13 +160,12 @@ void main() {
     float up = ray.y * cos(p) - ray.z * sin(p);
 
     vec3 color = mix(HAZE, SKY, smoothstep(-0.05, 0.32, up));
-    color += EMBER * 0.07 * exp(-max(up, 0.0) * 22.0);
     outColor = vec4(color, 1.0);
 }
 `),
 };
 
-// Ground: asphalt with the long-exposure trails of traffic along the avenues and streets.
+// Ground: asphalt, sidewalks, lane markings, and lit intersections.
 export const ground = {
     vertex: vertex(/* glsl */ `
 out vec2 position;
@@ -181,55 +176,50 @@ void main() {
         vec2(-1.0, 1.0), vec2(1.0, 0.0), vec2(1.0, 1.0)
     );
     vec2 c = corners[gl_VertexID];
-    position = vec2(c.x * 600.0, mix(-80.0, 1100.0, c.y));
+    position = vec2(c.x * 480.0, mix(-80.0, 1000.0, c.y));
     gl_Position = project(toView(vec3(position.x, -CAMERA_Y, position.y)));
 }
 `),
     fragment: fragment(/* glsl */ `
 in vec2 position;
 
-float trail(float offset, float width) {
-    return exp(-offset * offset / (width * width));
+float line(float offset, float width) {
+    return 1.0 - smoothstep(width, width + max(fwidth(offset), 0.02), abs(offset));
 }
 
 void main() {
     float x = position.x;
     float z = position.y + camOffset; // relative to a street, so the street grid stays exact
-    float worldZ = z + camBlock * SZ;
 
     float avenue = x - round(x / AX) * AX;
     float street = z - round(z / SZ) * SZ;
     float onAvenue = 1.0 - smoothstep(AW * 0.5 - 1.0, AW * 0.5, abs(avenue));
     float onStreet = 1.0 - smoothstep(SW * 0.5 - 1.0, SW * 0.5, abs(street));
 
-    vec3 color = vec3(0.018, 0.018, 0.02) + vec3(0.012) * max(onAvenue, onStreet);
-
-    // Traffic flows in pulses along each lane.
-    float away = 0.55 + 0.45 * sin(worldZ * 0.045 - time * 0.9 + round(x / AX) * 2.1);
-    float toward = 0.55 + 0.45 * sin(worldZ * 0.05 + time * 1.1 + round(x / AX) * 1.3);
-    color += vec3(1.0, 0.1, 0.03) * 0.22 * trail(avenue - 4.5, 1.6) * away * onAvenue;
-    color += vec3(1.0, 0.8, 0.55) * 0.16 * trail(avenue + 4.5, 1.6) * toward * onAvenue;
-    color += vec3(1.0, 0.45, 0.15) * 0.08 * trail(street, 1.8) * onStreet;
-
-    // Street lamps light the crossings.
-    float crossing = length(vec2(avenue, street));
-    color += vec3(1.0, 0.55, 0.25) * 0.12 * exp(-crossing * crossing / 90.0);
+    float road = max(onAvenue, onStreet);
+    float verge = max(line(abs(avenue) - 11.1, 1.2), line(abs(street) - 7.1, 1.2));
+    vec3 lawn = mix(vec3(0.26, 0.39, 0.22), vec3(0.43, 0.51, 0.31), noise(position * 0.09 + vec2(0.0, camOffset)));
+    vec2 lot = vec2(floor((x - AW * 0.5) / AX) * 4.0 + floor((mod(x - AW * 0.5, AX)) / LW),
+        (camBlock + floor((z - SW * 0.5) / SZ)) * 2.0 + floor(mod(z - SW * 0.5, SZ) / LD));
+    vec3 pavement = vec3(0.46, 0.45, 0.43) + vec3(0.09) * hash(lot + 8.7);
+    vec3 lotColor = mix(hash(lot + 41.9) < 0.075 ? lawn : pavement, vec3(0.61, 0.60, 0.57), verge);
+    vec3 color = mix(lotColor, vec3(0.23, 0.24, 0.25), road);
+    float avenueDashes = line(avenue, 0.12) * step(0.55, fract(z / 5.0)) * (1.0 - onStreet);
+    float streetDashes = line(street, 0.12) * step(0.55, fract(x / 5.0)) * (1.0 - onAvenue);
+    color += vec3(0.28, 0.26, 0.22) * max(avenueDashes, streetDashes);
+    color += vec3(0.16, 0.15, 0.13) * (
+        line(abs(avenue) - 9.2, 0.15) * (1.0 - onStreet)
+        + line(abs(street) - 5.3, 0.15) * (1.0 - onAvenue)
+    );
+    float crossing = line(abs(street) - 7.0, 0.85) * step(0.48, fract(avenue / 1.35));
+    color += vec3(0.22) * crossing * onAvenue;
 
     outColor = vec4(fogged(color, length(position), 0.0), 1.0);
 }
 `),
 };
 
-// Buildings: three boxes each (the block, a setback crown, a spire), 36 vertices a box.
-export const buildings = {
-    vertex: vertex(/* glsl */ `
-out vec2 face; // across the face and up it, in meters
-out vec3 normal;
-out vec3 offset; // from the camera
-flat out float seed;
-flat out float part; // 0 block, 1 crown, 2 spire
-flat out float top; // roof height of this box
-
+const boxGeometry = /* glsl */ `
 const vec2 QUAD[6] = vec2[6](
     vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0),
     vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)
@@ -247,6 +237,23 @@ const vec3 BITANGENTS[6] = vec3[6](
     vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(0.0, 0.0, 1.0)
 );
 
+vec3 boxVertex(int side) {
+    vec2 uv = QUAD[gl_VertexID % 6];
+    return NORMALS[side] * 0.5 + (uv.x - 0.5) * TANGENTS[side] + (uv.y - 0.5) * BITANGENTS[side];
+}
+`;
+
+// Buildings have a main volume, optional upper floor or roof, and rooftop equipment.
+export const buildings = {
+    vertex: vertex(`${boxGeometry}
+
+out vec2 face; // across the face and up it, in meters
+out vec3 normal;
+out vec3 offset; // from the camera
+flat out float seed;
+flat out float part;
+flat out float zone;
+
 void main() {
     Building b = building(gl_InstanceID);
     int box = gl_VertexID / 36;
@@ -255,16 +262,18 @@ void main() {
     vec3 size = vec3(b.size.x, b.base, b.size.y);
     float bottom = 0.0;
     if (box == 1) {
-        size = vec3(b.size.x * 0.68, b.height - b.base, b.size.y * 0.68);
+        float setback = mix(0.59, 0.90, b.seed);
+        size = vec3(b.size.x * setback, b.height - b.base, b.size.y * setback);
         bottom = b.base;
     } else if (box == 2) {
-        size = vec3(1.4, b.spire, 1.4);
+        float crown = b.height > 125.0 ? min(b.height * 0.13, 26.0) : min(2.4, b.height * 0.1);
+        float width = b.height > 125.0 && b.seed > 0.74 ? 0.09 : 0.36;
+        size = vec3(b.size.x * width, crown, b.size.y * width);
         bottom = b.height;
     }
 
-    vec2 uv = QUAD[gl_VertexID % 6];
     vec3 n = NORMALS[side];
-    vec3 unit = n * 0.5 + (uv.x - 0.5) * TANGENTS[side] + (uv.y - 0.5) * BITANGENTS[side];
+    vec3 unit = boxVertex(side);
     vec3 local = vec3(unit.x * size.x, (unit.y + 0.5) * size.y + bottom, unit.z * size.z);
     offset = vec3(b.center.x + local.x, local.y - CAMERA_Y, b.center.y + local.z);
 
@@ -272,7 +281,7 @@ void main() {
     normal = n;
     seed = b.seed;
     part = float(box);
-    top = bottom + size.y;
+    zone = b.zone;
     gl_Position = size.y <= 0.01 ? vec4(0.0, 0.0, 2.0, 1.0) : project(toView(offset));
 }
 `),
@@ -282,130 +291,154 @@ in vec3 normal;
 in vec3 offset;
 flat in float seed;
 flat in float part;
-flat in float top;
+flat in float zone;
 
 void main() {
     float height = offset.y + CAMERA_Y;
-
-    // Windows: a grid of floors and bays. Far away, where a window is smaller than a pixel, the
-    // grid fades to its average glow instead of shimmering.
-    vec2 cell = vec2(face.x / 3.0, face.y / 3.6);
-    vec2 id = floor(cell);
-    vec2 f = fract(cell);
-    vec2 fw = max(fwidth(cell), vec2(1e-4));
-    float across = smoothstep(0.18 - fw.x, 0.18 + fw.x, f.x) * (1.0 - smoothstep(0.82 - fw.x, 0.82 + fw.x, f.x));
-    float up = smoothstep(0.28 - fw.y, 0.28 + fw.y, f.y) * (1.0 - smoothstep(0.82 - fw.y, 0.82 + fw.y, f.y));
-
-    float density = 0.12 + seed * 0.26;
-    float lit = step(hash(id + seed * 91.0), density);
-    float cool = step(0.86, hash(id.yx + seed * 13.0));
-    vec3 warmth = mix(vec3(1.0, 0.62, 0.3), vec3(0.55, 0.65, 0.8), cool);
-    float detail = clamp(max(fw.x, fw.y) * 1.5 - 0.3, 0.0, 1.0);
-    float windows = mix(across * up * lit, density * 0.36, detail);
-
     float wall = 1.0 - abs(normal.y);
-    vec3 color = vec3(0.03, 0.032, 0.042);
-    color *= 0.7 + 0.3 * abs(normal.x); // the two façade directions differ a little
-    color += vec3(0.3, 0.09, 0.03) * 0.25 * exp(-height / 14.0) * wall; // street glow on the lower floors
-    color += warmth * windows * 0.75 * wall * (part > 1.5 ? 0.0 : 1.0);
+    float glazed = step(0.44, seed) * step(1.5, zone);
+    vec2 cell = face / vec2(mix(2.75, 1.70, glazed), 3.25);
+    vec2 bay = abs(fract(cell) - 0.5);
+    vec2 edge = 1.0 - smoothstep(vec2(mix(0.24, 0.43, glazed), mix(0.32, 0.40, glazed)),
+        vec2(mix(0.31, 0.47, glazed), mix(0.39, 0.46, glazed)) + fwidth(cell), bay);
+    float detail = 1.0 - smoothstep(0.22, 0.70, max(fwidth(cell.x), fwidth(cell.y)));
+    float windows = mix(mix(0.27, 0.64, glazed), edge.x * edge.y, detail) * wall;
+    float glassVariation = mix(0.5, hash(floor(cell) + seed * 67.0), detail);
+    float reflectedSky = 0.45 + 0.55 * smoothstep(12.0, 160.0, height);
 
-    // Floodlit crowns on the towers.
-    float crown = smoothstep(top - 5.0, top, height) * wall * step(0.5, part) * step(part, 1.5);
-    color += EMBER * crown * 0.55;
+    vec3 brick = mix(vec3(0.46, 0.32, 0.27), vec3(0.69, 0.65, 0.55), seed);
+    vec3 glass = mix(vec3(0.19, 0.25, 0.29), vec3(0.42, 0.53, 0.60), reflectedSky);
+    vec3 color = mix(brick, vec3(0.37, 0.43, 0.46), glazed);
+    color = mix(color, glass * (0.77 + glassVariation * 0.39), windows);
+    float cornice = 1.0 - smoothstep(0.055, 0.085 + fwidth(cell.y), bay.y);
+    color += vec3(0.09) * cornice * wall * (1.0 - glazed) * detail;
+    color = mix(color, vec3(0.39, 0.39, 0.37) + vec3(0.13) * seed, max(normal.y, 0.0));
+    color = mix(color, vec3(0.49, 0.48, 0.44), step(1.5, part) * 0.55);
+    color *= 0.64 + 0.36 * max(dot(normal, SUN), 0.0);
+    color *= mix(0.70, 1.0, smoothstep(0.0, 27.0, height));
 
     outColor = vec4(fogged(color, length(offset), height), 1.0);
 }
 `),
 };
 
-// Lights: cars on the avenues and streets, and the red aviation lights on the towers.
-export const lights = {
-    vertex: vertex(/* glsl */ `
-out vec2 local;
-out vec3 color;
-
-void hide() {
-    gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
-    local = vec2(0.0);
-    color = vec3(0.0);
-}
+// Two tapered boxes make each car, with lamp pairs drawn on the bumpers.
+export const cars = {
+    vertex: vertex(`${boxGeometry}
+out vec3 local;
+out vec3 offset;
+flat out vec3 normal;
+flat out float cabin;
+flat out float paint;
 
 void main() {
-    vec2 corners[6] = vec2[6](
-        vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0),
-        vec2(-1.0, 1.0), vec2(1.0, -1.0), vec2(1.0, 1.0)
-    );
-    vec2 corner = corners[gl_VertexID];
     int instance = gl_InstanceID;
-
-    vec3 position;
-    vec3 tint;
-    vec2 radius = vec2(1.6, 0.9);
-
+    vec2 center;
+    vec2 forward;
+    vec2 seed;
     if (instance < AVENUE_CARS) {
-        int avenue = instance / (2 * CARS_PER_LANE);
-        bool away = (instance / CARS_PER_LANE) % 2 == 0;
-        vec2 s = vec2(float(avenue), float(instance % (2 * CARS_PER_LANE)));
-        float speed = 9.0 + 7.0 * hash(s);
-        float lane = hash(s + 3.1) > 0.5 ? 6.5 : 3.0;
-        float start = hash(s + 7.7) * CAR_LOOP;
-        float travel = away ? start + speed * time : start - speed * time;
-        float z = fract((travel - camZ) / CAR_LOOP) * CAR_LOOP - 60.0;
-        float x = (float(avenue) - 4.0) * AX + (away ? lane : -lane);
-
-        position = vec3(x, 0.9 - CAMERA_Y, z);
-        tint = away ? vec3(1.0, 0.09, 0.03) * 1.9 : vec3(1.0, 0.86, 0.62) * 1.6;
-    } else if (instance < AVENUE_CARS + STREET_CARS) {
-        int i = instance - AVENUE_CARS;
-        float street = float(i / CARS_PER_STREET);
-        vec2 s = vec2(camBlock + street - 1.0, float(i % CARS_PER_STREET));
-        bool east = hash(s + 2.2) > 0.5;
-        float speed = 7.0 + 6.0 * hash(s);
-        float span = BLOCKS_X * AX;
-        float travel = hash(s + 9.4) * span + (east ? speed : -speed) * time;
-        float x = fract(travel / span) * span - span * 0.5;
-
-        position = vec3(x, 0.9 - CAMERA_Y, (street - 1.0) * SZ - camOffset + (east ? 3.0 : -3.0));
-        tint = hash(s + 5.5) > 0.5 ? vec3(1.0, 0.86, 0.62) * 1.4 : vec3(1.0, 0.09, 0.03) * 1.7;
-        radius = vec2(1.1, 0.8);
+        int lane = instance / CARS_PER_LANE;
+        float slot = float(instance % CARS_PER_LANE);
+        float direction = lane % 2 == 0 ? 1.0 : -1.0;
+        float avenue = float(lane / 2) - 4.0;
+        seed = vec2(float(lane), slot);
+        float speed = 16.0 + 2.0 * hash(vec2(float(lane), 8.0));
+        float start = (slot + hash(seed) * 0.65) * CAR_LOOP / float(CARS_PER_LANE);
+        float z = mod(start + direction * speed * time - camZ + 60.0, CAR_LOOP) - 60.0;
+        center = vec2(avenue * AX + direction * 4.1, z);
+        forward = vec2(0.0, direction);
     } else {
-        Building b = building(instance - AVENUE_CARS - STREET_CARS);
-        if (b.height < 90.0) {
-            hide();
-            return;
-        }
-        float blink = pow(0.5 + 0.5 * sin(time * 2.2 + b.seed * 40.0), 6.0);
-        position = vec3(b.center.x, b.height + b.spire + 0.8 - CAMERA_Y, b.center.y);
-        tint = vec3(1.0, 0.05, 0.02) * (0.3 + 2.2 * blink);
-        radius = vec2(1.6);
+        int index = instance - AVENUE_CARS;
+        float street = float(index / CARS_PER_STREET) - 1.0;
+        int slot = index % CARS_PER_STREET;
+        float direction = slot % 2 == 0 ? 1.0 : -1.0;
+        seed = vec2(camBlock + street, float(slot));
+        float span = BLOCKS_X * AX;
+        float start = (float(slot) + hash(seed) * 0.6) * span / float(CARS_PER_STREET);
+        float x = mod(start + direction * 12.0 * time, span) - span * 0.5;
+        center = vec2(x, street * SZ - camOffset - direction * 2.8);
+        forward = vec2(direction, 0.0);
     }
 
-    vec3 v = toView(position);
-    if (v.z < NEAR + 1.0) {
-        hide();
-        return;
-    }
+    int side = (gl_VertexID % 36) / 6;
+    cabin = float(gl_VertexID / 36);
+    normal = NORMALS[side];
+    local = boxVertex(side);
+    paint = hash(seed + 12.0);
 
-    // Keep every light at least a couple of pixels across. A light grown to stay visible is dimmed
-    // by the same amount, so far traffic reads as a soft glow instead of flickering points.
-    float pixelsPerMeter = FOCAL * resolution.y * 0.5 / v.z;
-    vec2 grown = max(radius, vec2(1.8 * pixelRatio / pixelsPerMeter));
-    float dim = (radius.x * radius.y) / (grown.x * grown.y);
-    float fade = exp(-v.z * FOG_DENSITY * 0.8) * smoothstep(0.0, 0.6, intro - 0.3);
-
-    gl_Position = project(v + vec3(corner * grown * 2.5, 0.0));
-    local = corner * 2.5;
-    color = tint * dim * fade;
+    vec3 size = mix(vec3(2.2, 0.88, 5.0), vec3(1.94, 0.68, 2.95), cabin);
+    vec3 point = local * size;
+    point.xz *= 1.0 - cabin * (local.y + 0.5) * 0.24;
+    point.y += mix(0.64, 1.42, cabin);
+    vec2 right = vec2(forward.y, -forward.x);
+    vec2 groundPosition = center + right * point.x + forward * point.z;
+    offset = vec3(groundPosition.x, point.y - CAMERA_Y, groundPosition.y);
+    gl_Position = project(toView(offset));
 }
 `),
     fragment: fragment(/* glsl */ `
-in vec2 local;
-in vec3 color;
+in vec3 local;
+in vec3 offset;
+flat in vec3 normal;
+flat in float cabin;
+flat in float paint;
 
 void main() {
-    float d = dot(local, local);
-    float glow = exp(-d * 3.0) + exp(-d * 0.45) * 0.18;
-    outColor = vec4(color * glow, 0.0);
+    vec3 color = mix(vec3(0.12, 0.42, 0.61), vec3(0.85, 0.23, 0.11), smoothstep(0.32, 0.74, paint));
+    color = mix(color, vec3(0.65, 0.71, 0.78), step(0.75, paint));
+    color *= 0.60 + 0.40 * max(normal.y, 0.0);
+
+    if (cabin > 0.5 && abs(normal.y) < 0.5) {
+        color = vec3(0.075, 0.16, 0.23) + vec3(0.18, 0.29, 0.35) * (local.y + 0.5);
+    }
+    if (cabin < 0.5 && abs(normal.z) > 0.5) {
+        vec2 lamp = abs(vec2(abs(local.x) - 0.32, local.y - 0.10));
+        vec2 edge = 1.0 - smoothstep(vec2(0.10, 0.15), vec2(0.15, 0.23), lamp);
+        vec3 emissive = normal.z > 0.0 ? vec3(1.35, 1.54, 1.68) : vec3(1.65, 0.10, 0.07);
+        color += emissive * edge.x * edge.y;
+    }
+
+    outColor = vec4(fogged(color, length(offset), offset.y + CAMERA_Y), 1.0);
+}
+`),
+};
+
+// Each park lot has two trees made from a trunk and a tapered canopy.
+export const trees = {
+    vertex: vertex(`${boxGeometry}
+out vec3 offset;
+flat out vec3 normal;
+flat out float canopy;
+flat out float seed;
+
+void main() {
+    Building b = building(gl_InstanceID / 2);
+    int tree = gl_InstanceID % 2;
+    int side = (gl_VertexID % 36) / 6;
+    canopy = float(gl_VertexID / 36);
+    seed = hash(vec2(b.seed * 100.0, float(tree)));
+    normal = NORMALS[side];
+    vec3 unit = boxVertex(side);
+    float scale = 0.77 + seed * 0.42;
+    vec3 point = unit * mix(vec3(0.54, 2.9, 0.54), vec3(5.2, 4.2, 5.2), canopy);
+    point.xz *= mix(1.0, 1.0 - (unit.y + 0.5) * 0.70, canopy);
+    point.y += mix(1.45, 4.15, canopy);
+    vec2 position = b.center + vec2(float(tree) - 0.5, float(tree) - 0.5) * vec2(12.0, 8.7);
+    offset = vec3(position.x + point.x * scale, point.y * scale - CAMERA_Y, position.y + point.z * scale);
+    gl_Position = b.zone == 3.0 ? project(toView(offset)) : vec4(0.0, 0.0, 2.0, 1.0);
+}
+`),
+    fragment: fragment(/* glsl */ `
+in vec3 offset;
+flat in vec3 normal;
+flat in float canopy;
+flat in float seed;
+
+void main() {
+    vec3 leaf = mix(vec3(0.24, 0.42, 0.24), vec3(0.42, 0.55, 0.27), seed);
+    vec3 color = mix(vec3(0.39, 0.32, 0.25), leaf, canopy);
+    color *= 0.72 + 0.28 * max(dot(normal, SUN), 0.0);
+    outColor = vec4(fogged(color, length(offset), offset.y + CAMERA_Y), 1.0);
 }
 `),
 };
@@ -413,5 +446,8 @@ void main() {
 export const COUNTS = {
     buildings: 32 * 40,
     buildingVertices: 3 * 36,
-    lights: 648 + 120 + 32 * 40,
+    cars: 324 + 120,
+    carVertices: 2 * 36,
+    trees: 32 * 40 * 2,
+    treeVertices: 2 * 36,
 };

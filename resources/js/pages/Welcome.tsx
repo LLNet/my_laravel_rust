@@ -24,7 +24,7 @@ export default function Welcome({ laravelVersion }: Props) {
             <City pointer={pointer} />
             <div
                 aria-hidden
-                className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_50%_40%_at_center,#0b0b0acc_0%,transparent_100%)]"
+                className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_50%_40%_at_center,#16181bea_0%,#16181baf_42%,transparent_100%)]"
             />
 
             <main className="relative flex flex-col items-center gap-10 px-6 text-center">
@@ -32,7 +32,7 @@ export default function Welcome({ laravelVersion }: Props) {
                     <Logo className="w-64 overflow-visible sm:w-80" />
                 </div>
 
-                <p className="max-w-md animate-in text-lg leading-8 text-zinc-400 duration-1000 fade-in fill-mode-both slide-in-from-bottom-3 delay-1200">
+                <p className="max-w-md animate-in text-lg leading-8 text-zinc-200 duration-1000 fade-in fill-mode-both slide-in-from-bottom-3 delay-1200">
                     Code, servers and the things I build.
                 </p>
 
@@ -46,7 +46,7 @@ export default function Welcome({ laravelVersion }: Props) {
                 </Link>
             </main>
 
-            <footer className="absolute inset-x-0 bottom-6 flex items-center justify-center gap-2 text-[11px] text-zinc-600">
+            <footer className="absolute inset-x-0 bottom-6 mx-auto flex w-fit items-center gap-2 rounded-full bg-zinc-950/65 px-3 py-1 text-[11px] text-zinc-300">
                 <img src={laravel} alt="" className="h-4 w-auto opacity-40 invert" />
                 Laravel for Rust v{laravelVersion}
             </footer>
