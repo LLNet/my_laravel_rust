@@ -92,7 +92,7 @@ function usePointer(element: React.RefObject<HTMLElement | null>): Pointer {
     return pointer;
 }
 
-/** Draws the city with WebGL2, with a soft glow in its place where that fails. */
+/** Draws the city with WebGL2, in pencil, with a soft glow in its place where that fails. */
 function City({ pointer }: { pointer: Pointer }) {
     const canvas = useRef<HTMLCanvasElement>(null);
     const [rendering, setRendering] = useState(false);

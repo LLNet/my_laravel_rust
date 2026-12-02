@@ -443,6 +443,62 @@ void main() {
 `),
 };
 
+// The pencil-drawing look, applied to the finished frame: graphite tones, contour lines from a 3x3
+// Laplacian, and paper grain. It runs here on the GPU instead of as a CSS/SVG filter on the canvas,
+// which browsers (Firefox above all) redo on the CPU for every frame.
+export const pencil = {
+    vertex: /* glsl */ `#version 300 es
+void main() {
+    vec2 corners[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+    gl_Position = vec4(corners[gl_VertexID], 0.0, 1.0);
+}
+`,
+    fragment: /* glsl */ `#version 300 es
+precision highp float;
+
+uniform sampler2D scene;
+uniform float pixelRatio;
+out vec4 outColor;
+
+float graphite(ivec2 p) {
+    ivec2 last = textureSize(scene, 0) - 1;
+    vec3 c = texelFetch(scene, clamp(p, ivec2(0), last), 0).rgb;
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+        u.y
+    );
+}
+
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    float g = graphite(p);
+    vec3 shading = g * vec3(0.62, 0.61, 0.58) + vec3(0.36, 0.35, 0.34);
+
+    float laplacian = graphite(p + ivec2(1, 0)) + graphite(p - ivec2(1, 0))
+        + graphite(p + ivec2(0, 1)) + graphite(p - ivec2(0, 1)) - 4.0 * g;
+    vec3 drawing = shading * clamp(laplacian + 1.0, 0.0, 1.0);
+
+    // Paper grain, fixed to the screen at about 0.75 cycles per CSS pixel.
+    vec2 q = gl_FragCoord.xy / pixelRatio * 0.75;
+    float grain = noise(q) * 0.67 + noise(q * 2.0 + 17.0) * 0.33;
+    float a = 0.16 * grain;
+    outColor = vec4(mix(drawing, vec3(0.19, 0.17, 0.14), a), 1.0);
+}
+`,
+};
+
 export const COUNTS = {
     buildings: 32 * 40,
     buildingVertices: 3 * 36,

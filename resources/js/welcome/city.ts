@@ -1,4 +1,4 @@
-import { buildings, cars, COUNTS, ground, sky, trees } from './city-shaders';
+import { buildings, cars, COUNTS, ground, pencil, sky, trees } from './city-shaders';
 
 /** Where the pointer is, from -1 to 1 on each axis; the page keeps it up to date. */
 export interface Pointer {
@@ -15,15 +15,25 @@ type Uniforms = Record<string, number | readonly number[]>;
 
 /**
  * Draws the city into the canvas with WebGL2, which every current browser has (WebGPU is still
- * missing from Firefox and Chrome on Linux). Throws when WebGL2 isn't there; returns a function that stops
+ * missing from Firefox and Chrome on Linux). The scene renders into an offscreen multisampled buffer, and a
+ * last pass draws it to the canvas in pencil. Throws when WebGL2 isn't there; returns a function that stops
  * drawing and frees the GPU.
  */
 export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => void {
-    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+    // The canvas itself only receives the pencil pass, so it needs neither depth nor antialiasing.
+    const gl = canvas.getContext('webgl2', {
+        antialias: false,
+        depth: false,
+        alpha: false,
+        powerPreference: 'high-performance',
+    });
     if (!gl) throw new Error('WebGL2 is not available.');
 
-    const programs = [sky, ground, buildings, cars, trees].map((source) => link(gl, source.vertex, source.fragment));
-    const [skyProgram, groundProgram, buildingProgram, carProgram, treeProgram] = programs;
+    const programs = [sky, ground, buildings, cars, trees, pencil].map((source) =>
+        link(gl, source.vertex, source.fragment),
+    );
+    const [skyProgram, groundProgram, buildingProgram, carProgram, treeProgram, pencilProgram] = programs;
+    const target = offscreen(gl);
 
     // Every vertex comes from gl_VertexID and gl_InstanceID: no buffers, one empty vertex array.
     const vertexArray = gl.createVertexArray();
@@ -54,6 +64,7 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
             pointer: reducedMotion ? [0, 0] : [pointer.x, pointer.y],
         };
 
+        gl!.bindFramebuffer(gl!.FRAMEBUFFER, target.scene);
         gl!.depthMask(true);
         gl!.clear(gl!.COLOR_BUFFER_BIT | gl!.DEPTH_BUFFER_BIT);
 
@@ -74,15 +85,24 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
 
         use(treeProgram, uniforms);
         gl!.drawArraysInstanced(gl!.TRIANGLES, 0, COUNTS.treeVertices, COUNTS.trees);
+
+        target.resolve();
+
+        gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
+        gl!.disable(gl!.DEPTH_TEST);
+        gl!.bindTexture(gl!.TEXTURE_2D, target.texture);
+        use(pencilProgram, { pixelRatio: canvas.width / Math.max(1, canvas.clientWidth) });
+        gl!.drawArrays(gl!.TRIANGLES, 0, 3);
     }
 
     function resize() {
         const ratio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
         const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
         const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
-        if (canvas.width !== width || canvas.height !== height) {
+        if (canvas.width !== width || canvas.height !== height || !target.sized) {
             canvas.width = width;
             canvas.height = height;
+            target.resize(width, height);
         }
         gl!.viewport(0, 0, width, height);
     }
@@ -102,6 +122,62 @@ export function renderCity(canvas: HTMLCanvasElement, pointer: Pointer): () => v
         resizeObserver?.disconnect();
         for (const program of programs) gl.deleteProgram(program);
         gl.deleteVertexArray(vertexArray);
+        target.dispose();
+    };
+}
+
+/**
+ * Where the scene is drawn: a multisampled color and depth buffer, resolved each frame into a texture that
+ * the pencil pass reads.
+ */
+function offscreen(gl: WebGL2RenderingContext) {
+    const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) as number);
+    const scene = gl.createFramebuffer();
+    const color = gl.createRenderbuffer();
+    const depth = gl.createRenderbuffer();
+    const resolved = gl.createFramebuffer();
+    const texture = gl.createTexture();
+    let size: [number, number] = [0, 0];
+
+    return {
+        scene,
+        texture,
+        get sized() {
+            return size[0] > 0;
+        },
+        resize(width: number, height: number) {
+            size = [width, height];
+
+            gl.bindRenderbuffer(gl.RENDERBUFFER, color);
+            gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, width, height);
+            gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+            gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, width, height);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, scene);
+            gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
+            gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+
+            gl.bindTexture(gl.TEXTURE_2D, texture);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+            for (const parameter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) {
+                gl.texParameteri(gl.TEXTURE_2D, parameter, gl.NEAREST);
+            }
+            gl.bindFramebuffer(gl.FRAMEBUFFER, resolved);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        },
+        resolve() {
+            const [width, height] = size;
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, scene);
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolved);
+            gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        },
+        dispose() {
+            gl.deleteFramebuffer(scene);
+            gl.deleteFramebuffer(resolved);
+            gl.deleteRenderbuffer(color);
+            gl.deleteRenderbuffer(depth);
+            gl.deleteTexture(texture);
+        },
     };
 }
 
