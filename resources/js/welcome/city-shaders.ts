@@ -1,5 +1,6 @@
 // World space: x crosses the avenues, y is up, and z follows the avenues.
-// Geometry is positioned relative to the camera so the city can scroll continuously.
+// Geometry is positioned relative to an origin near the camera (camX, camZ), so the city can scroll forever
+// both ways: the 1 km of it around the origin is drawn.
 
 const common = /* glsl */ `#version 300 es
 precision highp float;
@@ -7,15 +8,18 @@ precision highp int;
 
 uniform float time;
 uniform float aspect;
+uniform float camX;
+uniform float camBlockX; // floor(camX / AX)
+uniform float camOffsetX;
 uniform float camZ;
-uniform float camBlock;
+uniform float camBlock; // floor(camZ / SZ)
 uniform float camOffset;
-// The camera: where it is, from its usual place above the city, and which way it looks.
+// The camera: where it is, from the origin at CAMERA_Y, and which way it looks.
 uniform vec3 eye;
 uniform float yaw;
 uniform float pitch;
-// How far ahead of the usual camera the red car is, or -1 while it isn't out.
-uniform float carAhead;
+// The red car: x and z from the origin, heading, and 1 while it's out.
+uniform vec4 redCar;
 
 const float AX = 120.0; // avenue to avenue
 const float AW = 20.0; // avenue width
@@ -31,7 +35,6 @@ const int AVENUE_CARS = 324; // 9 avenues * 2 directions * CARS_PER_LANE
 const int CARS_PER_STREET = 6;
 const int STREET_CARS = 120; // 20 streets * CARS_PER_STREET
 const int RED_CAR = AVENUE_CARS + STREET_CARS;
-const float RED_CAR_X = 7.6;
 const float CAR_LOOP = 1000.0;
 
 const float CAMERA_Y = 210.0;
@@ -59,7 +62,7 @@ float noise(vec2 p) {
     );
 }
 
-// From an offset to the usual camera to view space: x right, y up, z forward.
+// From an offset to the origin to view space: x right, y up, z forward.
 vec3 toView(vec3 offset) {
     offset -= eye;
     float a = yaw;
@@ -94,8 +97,9 @@ Building building(int instance) {
     float lotX = float(column % 4);
     float blockZ = float(row / 2) - 1.0; // one block behind the camera
     float lotZ = float(row % 2);
+    float worldBlockX = camBlockX + blockX;
     float worldBlock = camBlock + blockZ;
-    vec2 id = vec2(blockX * 4.0 + lotX, worldBlock * 2.0 + lotZ);
+    vec2 id = vec2(worldBlockX * 4.0 + lotX, worldBlock * 2.0 + lotZ);
 
     float r1 = hash(id);
     float r2 = hash(id + 17.3);
@@ -104,12 +108,12 @@ Building building(int instance) {
 
     Building b;
     b.center = vec2(
-        blockX * AX + AW * 0.5 + (lotX + 0.5) * LW,
+        blockX * AX + AW * 0.5 + (lotX + 0.5) * LW - camOffsetX,
         blockZ * SZ + SW * 0.5 + (lotZ + 0.5) * LD - camOffset
     );
 
-    float district = noise(vec2(worldBlock * 0.11, blockX * 0.62) + vec2(3.0, 7.0));
-    bool mainAvenue = abs(b.center.x) < 70.0;
+    float district = noise(vec2(worldBlock * 0.11, worldBlockX * 0.62) + vec2(3.0, 7.0));
+    bool mainAvenue = abs(worldBlockX * AX + AW * 0.5 + (lotX + 0.5) * LW) < 70.0;
     b.zone = district + r3 * 0.32 > 0.57 ? 2.0 : (r2 > 0.28 ? 1.0 : 0.0);
     if (r3 < 0.075) b.zone = 3.0;
 
@@ -186,8 +190,8 @@ float line(float offset, float width) {
 }
 
 void main() {
-    float x = position.x;
-    float z = position.y + camOffset; // relative to a street, so the street grid stays exact
+    float x = position.x + camOffsetX; // relative to an avenue, and
+    float z = position.y + camOffset; // to a street, so the grid stays exact
 
     float avenue = x - round(x / AX) * AX;
     float street = z - round(z / SZ) * SZ;
@@ -196,8 +200,8 @@ void main() {
 
     float road = max(onAvenue, onStreet);
     float verge = max(line(abs(avenue) - 11.1, 1.2), line(abs(street) - 7.1, 1.2));
-    vec3 lawn = mix(vec3(0.26, 0.39, 0.22), vec3(0.43, 0.51, 0.31), noise(position * 0.09 + vec2(0.0, camOffset)));
-    vec2 lot = vec2(floor((x - AW * 0.5) / AX) * 4.0 + floor((mod(x - AW * 0.5, AX)) / LW),
+    vec3 lawn = mix(vec3(0.26, 0.39, 0.22), vec3(0.43, 0.51, 0.31), noise(position * 0.09 + vec2(camOffsetX * 0.09, camOffset)));
+    vec2 lot = vec2((camBlockX + floor((x - AW * 0.5) / AX)) * 4.0 + floor((mod(x - AW * 0.5, AX)) / LW),
         (camBlock + floor((z - SW * 0.5) / SZ)) * 2.0 + floor(mod(z - SW * 0.5, SZ) / LD));
     vec3 pavement = vec3(0.46, 0.45, 0.43) + vec3(0.09) * hash(lot + 8.7);
     vec3 lotColor = mix(hash(lot + 41.9) < 0.075 ? lawn : pavement, vec3(0.61, 0.60, 0.57), verge);
@@ -337,8 +341,8 @@ void main() {
     vec2 seed;
     red = 0.0;
     if (instance == RED_CAR) {
-        center = vec2(RED_CAR_X, carAhead);
-        forward = vec2(0.0, 1.0);
+        center = redCar.xy;
+        forward = vec2(sin(redCar.z), cos(redCar.z));
         seed = vec2(0.0);
         red = 1.0;
     } else if (instance < AVENUE_CARS) {
@@ -346,11 +350,12 @@ void main() {
         float slot = float(instance % CARS_PER_LANE);
         float direction = lane % 2 == 0 ? 1.0 : -1.0;
         float avenue = float(lane / 2) - 4.0;
-        seed = vec2(float(lane), slot);
-        float speed = 16.0 + 2.0 * hash(vec2(float(lane), 8.0));
+        float worldLane = float(lane) + 2.0 * camBlockX;
+        seed = vec2(worldLane, slot);
+        float speed = 16.0 + 2.0 * hash(vec2(worldLane, 8.0));
         float start = (slot + hash(seed) * 0.65) * CAR_LOOP / float(CARS_PER_LANE);
         float z = mod(start + direction * speed * time - camZ + 60.0, CAR_LOOP) - 60.0;
-        center = vec2(avenue * AX + direction * 4.1, z);
+        center = vec2(avenue * AX - camOffsetX + direction * 4.1, z);
         forward = vec2(0.0, direction);
     } else {
         int index = instance - AVENUE_CARS;
@@ -360,7 +365,7 @@ void main() {
         seed = vec2(camBlock + street, float(slot));
         float span = BLOCKS_X * AX;
         float start = (float(slot) + hash(seed) * 0.6) * span / float(CARS_PER_STREET);
-        float x = mod(start + direction * 12.0 * time, span) - span * 0.5;
+        float x = mod(start + direction * 12.0 * time - camX, span) - span * 0.5;
         center = vec2(x, street * SZ - camOffset - direction * 2.8);
         forward = vec2(direction, 0.0);
     }
@@ -378,7 +383,7 @@ void main() {
     vec2 right = vec2(forward.y, -forward.x);
     vec2 groundPosition = center + right * point.x + forward * point.z;
     offset = vec3(groundPosition.x, point.y - CAMERA_Y, groundPosition.y);
-    bool hidden = red > 0.5 && carAhead < 0.0;
+    bool hidden = red > 0.5 && redCar.w < 0.5;
     gl_Position = hidden ? vec4(0.0, 0.0, 2.0, 1.0) : project(toView(offset));
 }
 `),

@@ -13,10 +13,23 @@ import city from '../../images/city.webp';
  */
 export function CityLayout({ children }: { children: ReactNode }) {
     const { component } = usePage();
-    const [controls] = useState<CityControls>(() => ({ pointer: { x: 0, y: 0 }, playing: false }));
+    const [controls] = useState<CityControls>(() => ({
+        pointer: { x: 0, y: 0 },
+        playing: false,
+        throttle: 0,
+        steer: 0,
+    }));
     const [playing, setPlaying] = useState(false);
     const [ready, setReady] = useState(false);
-    const play = useMemo(() => ({ ready, playing, setPlaying }), [ready, playing]);
+    const play = useMemo(
+        () => ({
+            ready,
+            playing,
+            setPlaying,
+            drive: (input: Partial<Pick<CityControls, 'throttle' | 'steer'>>) => Object.assign(controls, input),
+        }),
+        [controls, ready, playing],
+    );
     usePointer(controls);
 
     useEffect(() => {
@@ -48,11 +61,18 @@ interface Play {
     /** Whether the camera is chasing the red car. */
     playing: boolean;
     setPlaying: (playing: boolean) => void;
+    /** Drives the red car, from -1 to 1: reverse to forward, and left to right. */
+    drive: (input: Partial<Pick<CityControls, 'throttle' | 'steer'>>) => void;
 }
 
-const CityPlay = createContext<Play>({ ready: false, playing: false, setPlaying: () => undefined });
+const CityPlay = createContext<Play>({
+    ready: false,
+    playing: false,
+    setPlaying: () => undefined,
+    drive: () => undefined,
+});
 
-/** Play with the city behind the page: zoom down to the red car and chase it. */
+/** Play with the city behind the page: zoom down to the red car, chase it, and drive it. */
 export function useCityPlay(): Play {
     return useContext(CityPlay);
 }
